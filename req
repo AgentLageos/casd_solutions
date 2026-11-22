@@ -1,0 +1,13 @@
+only write generator scripts if necessary, also true for makefiles
+at beginning user should be asked about implementation, number format, parameterizing, generating if thats a good option
+put module in source/rtl, testcases in source/tb, simulation startet in sim/, synthesis in syn, layout in lay,
+orient on ../fft for project setup, and scripts/makefiles for flow
+rtl should be written modularized (see skill in ../fft) so it can easyly be loaded into virtuoso as ac comprehensible circuit
+documentation should be its own skill
+testcases have to be written that cover most if not all functionalities
+check if verilator is installed, if not ask user if he wants to install it
+the whole thing setup up should be split into phases
+everything that gets generated goes into an genout dir in the corresponding dir (rtl generated with python--> into rtl/genout)
+reference implementation in python at beginning so user can verify it
+in the sim folder where the make file is there should be a verilator dir where the user can test it locally with verilator, put a '.lcp_block' file there
+important: no eda tools are installed where claude runs, will be copied over using ../Lageos_cluster_paste

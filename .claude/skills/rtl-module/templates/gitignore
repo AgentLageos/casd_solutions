@@ -1,0 +1,36 @@
+__pycache__/
+.lcp_state.json
+# simulation (ncverilog / xcelium / verilator)
+sim/genout/results/
+sim/genout/waves/
+sim/logs/
+sim/INCA_libs/
+sim/xcelium.d/
+sim/waves.shm/
+sim/.simvision/
+sim/*.log
+sim/*.history
+sim/*.key
+sim/cov_work/
+sim/cov_report.txt
+sim/verilator/obj_dir/
+sim/verilator/cov/
+sim/verilator/*.log
+# dc_shell
+syn/WORK/
+syn/*.log
+syn/*.svf
+syn/alib-*/
+syn/reports/
+syn/results/
+# innovus
+lay/logs/
+lay/stamps/
+lay/dbs/
+lay/reports/
+lay/results/
+lay/timingReports/
+lay/*.log*
+lay/*.cmd*
+# own git repo, created by the circuit-design-report skill
+report/

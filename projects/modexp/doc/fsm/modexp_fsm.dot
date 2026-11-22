@@ -1,0 +1,53 @@
+// FSM of modexp, 21 states, binary encoded (5 bit). mode = return register of the
+// shared modular multiplier (RED / SQ / MUL), set in S_*_INIT.
+digraph modexp_fsm {
+  rankdir=TB;
+  node [shape=ellipse, fontname="Helvetica", fontsize=10];
+  edge [fontname="Helvetica", fontsize=8];
+
+  S_IDLE -> S_IDLE [label="!start"];
+  S_IDLE -> S_LOAD_N [label="start"];
+  S_LOAD_N -> S_LOAD_N [label="!byte_last"];
+  S_LOAD_N -> S_LOAD_E [label="byte_last"];
+  S_LOAD_E -> S_LOAD_E [label="!byte_last"];
+  S_LOAD_E -> S_LOAD_B [label="byte_last"];
+  S_LOAD_B -> S_LOAD_B [label="!byte_last"];
+  S_LOAD_B -> S_CHECK [label="byte_last"];
+  S_CHECK -> S_ERROR [label="n_lt2"];
+  S_CHECK -> S_RED_INIT [label="!n_lt2"];
+  S_ERROR -> S_OUT;
+  S_RED_INIT -> S_MM_DBL;
+
+  subgraph cluster_mm {
+    label="shared modular multiplier"; style=dashed;
+    S_MM_DBL; S_MM_ADD; S_MM_SUB;
+  }
+  S_MM_DBL -> S_MM_ADD [label="y_msb"];
+  S_MM_DBL -> S_MM_DBL [label="!y_msb & !step_last"];
+  S_MM_ADD -> S_MM_SUB;
+  S_MM_SUB -> S_MM_DBL [label="!step_last"];
+  S_MM_DBL -> S_RED_DONE [label="!y_msb & step_last\n& mode=RED"];
+  S_MM_SUB -> S_RED_DONE [label="step_last & mode=RED"];
+  S_MM_DBL -> S_SQ_DONE [label="!y_msb & step_last\n& mode=SQ"];
+  S_MM_SUB -> S_SQ_DONE [label="step_last & mode=SQ"];
+  S_MM_DBL -> S_MUL_DONE [label="!y_msb & step_last\n& mode=MUL"];
+  S_MM_SUB -> S_MUL_DONE [label="step_last & mode=MUL"];
+
+  S_RED_DONE -> S_EXP_SCAN;
+  S_EXP_SCAN -> S_EXP_SCAN [label="!e_msb & !exp_last"];
+  S_EXP_SCAN -> S_EXP_INIT [label="e_msb"];
+  S_EXP_SCAN -> S_RES_ONE [label="!e_msb & exp_last"];
+  S_RES_ONE -> S_OUT;
+  S_EXP_INIT -> S_SQ_INIT [label="!exp_last"];
+  S_EXP_INIT -> S_OUT [label="exp_last"];
+  S_SQ_INIT -> S_MM_DBL;
+  S_SQ_DONE -> S_MUL_INIT [label="e_msb"];
+  S_SQ_DONE -> S_EXP_NEXT [label="!e_msb"];
+  S_MUL_INIT -> S_MM_DBL;
+  S_MUL_DONE -> S_EXP_NEXT;
+  S_EXP_NEXT -> S_SQ_INIT [label="!exp_last"];
+  S_EXP_NEXT -> S_OUT [label="exp_last"];
+  S_OUT -> S_OUT [label="!byte_last"];
+  S_OUT -> S_DONE [label="byte_last"];
+  S_DONE -> S_IDLE;
+}

@@ -1,0 +1,38 @@
+// DFG of one step of the interleaved modular multiplication P = x*y mod n
+// (bit i of y), scheduled on one adder/subtractor: one state per cycle.
+digraph modexp_mm_dfg {
+  rankdir=TB;
+  node [fontname="Helvetica", fontsize=11];
+  edge [fontname="Helvetica", fontsize=9];
+
+  P  [shape=invhouse, label="P (< n)"];
+  n  [shape=invhouse, label="n"];
+  x  [shape=invhouse, label="x"];
+  yi [shape=invhouse, label="y[i]"];
+
+  subgraph cluster_dbl {
+    label="S_MM_DBL (cycle 1)"; style=filled; fillcolor="#eef3fb";
+    shl  [shape=circle, label="<<1"];
+    sub1 [shape=circle, label="-"];
+    mux1 [shape=trapezium, label="sign ?"];
+  }
+  subgraph cluster_add {
+    label="S_MM_ADD (cycle 2, only if y[i] = 1)"; style=filled; fillcolor="#eefbee";
+    add  [shape=circle, label="+"];
+  }
+  subgraph cluster_sub {
+    label="S_MM_SUB (cycle 3, only if y[i] = 1)"; style=filled; fillcolor="#fbf3ee";
+    sub2 [shape=circle, label="-"];
+    mux2 [shape=trapezium, label="sign ?"];
+  }
+  ysel [shape=trapezium, label="y[i] ?"];
+  Pn [shape=house, label="P' (< n)"];
+
+  P -> shl -> sub1; n -> sub1;
+  shl -> mux1 [label="2P"]; sub1 -> mux1 [label="2P-n"];
+  mux1 -> add [label="P1"]; x -> add;
+  add -> sub2; n -> sub2;
+  add -> mux2 [label="P1+x"]; sub2 -> mux2 [label="P1+x-n"];
+  mux1 -> ysel [label="0"]; mux2 -> ysel [label="1"]; yi -> ysel;
+  ysel -> Pn;
+}

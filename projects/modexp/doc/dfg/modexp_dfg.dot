@@ -1,0 +1,48 @@
+// DFG of modexp, exponent level (left-to-right square-and-multiply).
+// Every MODMUL node is one run of the shared modular multiplier (modexp_mm_dfg.dot).
+digraph modexp_dfg {
+  rankdir=TB;
+  node [fontname="Helvetica", fontsize=11];
+  edge [fontname="Helvetica", fontsize=9];
+
+  n   [shape=invhouse, label="n"];
+  e   [shape=invhouse, label="e"];
+  b   [shape=invhouse, label="b"];
+  one [shape=plaintext, label="1"];
+
+  chk  [shape=diamond, label="n < 2 ?\nS_CHECK"];
+  err  [shape=house, label="error = 1, r = 0\nS_ERROR"];
+  red  [shape=box, style=rounded, label="MODMUL(1, b)\nb' = b mod n\nS_RED_*"];
+  scan [shape=box, style=rounded, label="find MSB k of e\nS_EXP_SCAN"];
+  ez   [shape=diamond, label="e = 0 ?"];
+  r1   [shape=house, label="r = 1\nS_RES_ONE"];
+  init [shape=box, style=rounded, label="R = b'\nS_EXP_INIT"];
+
+  subgraph cluster_loop {
+    label="for i = k-1 .. 0  (S_SQ_INIT ... S_EXP_NEXT)";
+    style=dashed;
+    sq   [shape=box, style=rounded, label="MODMUL(R, R)\nR = R^2 mod n\nS_SQ_*"];
+    bit  [shape=diamond, label="e[i] ?\nS_SQ_DONE"];
+    mul  [shape=box, style=rounded, label="MODMUL(b', R)\nR = R*b' mod n\nS_MUL_*"];
+    nxt  [shape=box, style=rounded, label="i = i - 1\nS_EXP_NEXT"];
+  }
+  out [shape=house, label="r = R\nS_OUT"];
+
+  n -> chk;
+  chk -> err [label="yes"];
+  chk -> red [label="no"];
+  one -> red; b -> red; n -> red;
+  e -> scan -> ez;
+  ez -> r1 [label="yes"];
+  ez -> init [label="no"];
+  red -> init [label="b'"];
+  init -> sq [label="R"];
+  sq -> bit [label="R"];
+  bit -> mul [label="1"];
+  bit -> nxt [label="0"];
+  red -> mul [label="b'", style=dashed];
+  mul -> nxt [label="R"];
+  nxt -> sq [label="i >= 0", style=dotted];
+  nxt -> out [label="done"];
+  init -> out [label="k = 0", style=dotted];
+}

@@ -1,0 +1,64 @@
+Algorithmus
+
+    Beschreibung des Algorithmus
+    Definition des Entwurfsziels (üblicherweise: geringe Fläche, hohe Verarbeitungsgeschwindigkeit)
+    Referenzimplementierung in Software
+    Speicherbelegung für Ein- und Ausgabe
+    Verwendetes Zahlenformat
+    Wertebereichs- und Genauigkeitsbetrachtungen
+    Abbruch- und Fehlerkriterien
+
+Theoretische Vorbereitung
+
+    Datenflussgraph (DFG)
+        verschiedene Schedulingvarianten (z.B. ASAP, ALAP, Pipelining)
+        Auswahl einer Realisierungsmöglichkeit (unter Berücksichtigung des Entwurfsziels)
+    Architektur des Datenpfades (Erstellung mittels vorgefertigter Baublöcke)
+    Register-Transfer-Folgen (RT-Folgen)
+    FSM-Zustandsgraph und -Zustandskodierung
+
+Implementierung
+
+    Schaltplan des Datenpfades
+    Verhaltensbeschreibung der FSM und der Steuerlogik in Verilog
+    Schaltplan der Gesamtschaltung
+    Simulation und Verifikation der FSM und der Steuerlogik zusammen mit dem Datenpfad
+        Verifikationsabdeckung bezüglich Wertebereichs, Verzweigungen, ... durch Testcases
+        Vor Layoutimplementierung: Simulation von Verhaltensbeschreibung von Datenpfad und dessen Steuerlogik und FSM
+        Später: P&R-Netzliste der Gesamtschaltung
+    Schaltungs- und Layoutsynthese der Gesamtschaltung
+        Analyse und Auswertung zu Constraints,
+        kritischen Timingpfaden,
+        Fläche,
+        Utilization
+
+Allgemein
+
+Vorgaben für die Implementierung:
+
+    Implementierung entsprechend der Lehrveranstaltung als Datenpfad mit FSM und Steuerlogik.
+    Mindestanforderungen an die Komplexität der FSM:
+        mindestens 16 Zustände,
+        mindestens 1 Verzweigung.
+
+Inhaltlich:
+
+    Umsetzung und Optimierung im Kontext des gewählten Entwurfsziels
+    Verifikation: Wie wurde sichergestellt, dass die Implementierung korrekt funktioniert?
+    Konsistente und nachvollziehbare Benennung von z.B. States in DFG, RT-Folgen, Verilog-Beschreibung.
+
+Schriftliche Arbeit:
+
+    Sprache: Deutsch oder Englisch
+    Qualität der schriftlichen Darstellung (verständlich, nachvollziehbar, ...)
+    Belegform:
+        Deckblatt
+        Inhaltsverzeichnis
+        Einleitung
+        Quellenangaben
+        Literaturverzeichnis
+        Zusammenfassung und Auswertung
+    Screenshots der Designtools (z.B. relevante Waveforms, finales Layout)
+    Immer mit Erläuterungen (Was ist zu sehen?).
+    "Interessante" Aspekte erläutern (z.B. kritisches Timing, Verzweigungen der FSM, ...)
+    Unkommentierter Quelltext als Referenz (z.B. FSM, Steuerlogik) in den Anhang der Arbeit

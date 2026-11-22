@@ -1,0 +1,75 @@
+% ==============================================================================
+% Preamble additions for circuit design reports (copy into main.tex after the
+% \documentclass / active_layout line).
+% ==============================================================================
+
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{siunitx}
+\usepackage{csquotes}
+\usepackage{tcolorbox}
+
+% ------------------------------------------------------------------------------
+% Verilog / SystemVerilog listings for the appendix
+% ------------------------------------------------------------------------------
+\lstdefinelanguage{SystemVerilog}[]{Verilog}{
+  morekeywords={logic, always_ff, always_comb, always_latch, localparam,
+                typedef, enum, struct, packed, interface, modport, int, bit,
+                unique, priority, import, package, endpackage, assert, property}
+}
+\lstset{
+  language=SystemVerilog,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black},
+  stringstyle=\color{red!60!black},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  stepnumber=1,
+  tabsize=4,
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  rulecolor=\color{gray!50},
+  showstringspaces=false,
+  inputencoding=utf8,
+  extendedchars=true
+}
+% \codefile{<path in src/code>}{<caption>}{<label>}
+\newcommand{\codefile}[3]{%
+  \lstinputlisting[caption={#2}, label={#3}]{#1}%
+}
+
+% ------------------------------------------------------------------------------
+% Placeholders for results that only exist on the EDA cluster
+% ------------------------------------------------------------------------------
+\newcounter{clusteritem}
+
+% \clusterval{<what>}{<source: make target / report file / tool>}
+\newcommand{\clusterval}[2]{%
+  \stepcounter{clusteritem}%
+  \textcolor{orange!80!black}{\textbf{[#1]}}%
+  \footnote{\textcolor{orange!80!black}{Platzhalter \theclusteritem: #2}}%
+}
+
+% \clusterfig{<caption>}{<what to capture and how>}{<label>}
+\newcommand{\clusterfig}[3]{%
+  \begin{figure}[htbp]
+    \centering
+    \stepcounter{clusteritem}%
+    \begin{tcolorbox}[colback=orange!5, colframe=orange!80!black,
+                      width=0.9\textwidth, halign=center, valign=center,
+                      height=5cm, title={Platzhalter \theclusteritem\ (Cluster)}]
+      #2
+    \end{tcolorbox}
+    \caption{#1}
+    \label{#3}
+  \end{figure}%
+}
+
+% \authornote{<decision or fact only the author can confirm>}
+\newcommand{\authornote}[1]{%
+  \textcolor{red!70!black}{\textbf{[Autor: #1]}}%
+}
