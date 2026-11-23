@@ -1,0 +1,29 @@
+// DFG of horner_poly, degree N = 6: Horner chain, acc_k = acc_{k-1} * x + a_{6-k}.
+// ASAP = ALAP: every operation is on the critical path (12 operations).
+digraph horner_poly_dfg {
+  rankdir=TB;
+  node [fontname="Helvetica", fontsize=11];
+  edge [fontname="Helvetica", fontsize=9];
+
+  x  [shape=invhouse, label="x"];
+  a6 [shape=invhouse, label="a6 (= acc_0)"];
+  a5 [shape=invhouse, label="a5"]; a4 [shape=invhouse, label="a4"];
+  a3 [shape=invhouse, label="a3"]; a2 [shape=invhouse, label="a2"];
+  a1 [shape=invhouse, label="a1"]; a0 [shape=invhouse, label="a0"];
+
+  subgraph cluster_s1 { label="step 1"; style=dashed; m1 [shape=circle, label="×"]; d1 [shape=circle, label="+"]; }
+  subgraph cluster_s2 { label="step 2"; style=dashed; m2 [shape=circle, label="×"]; d2 [shape=circle, label="+"]; }
+  subgraph cluster_s3 { label="step 3"; style=dashed; m3 [shape=circle, label="×"]; d3 [shape=circle, label="+"]; }
+  subgraph cluster_s4 { label="step 4"; style=dashed; m4 [shape=circle, label="×"]; d4 [shape=circle, label="+"]; }
+  subgraph cluster_s5 { label="step 5"; style=dashed; m5 [shape=circle, label="×"]; d5 [shape=circle, label="+"]; }
+  subgraph cluster_s6 { label="step 6"; style=dashed; m6 [shape=circle, label="×"]; d6 [shape=circle, label="+"]; }
+  y [shape=house, label="y = acc_6"];
+
+  a6 -> m1; x -> m1; m1 -> d1 [label="p1"]; a5 -> d1;
+  d1 -> m2 [label="acc_1"]; x -> m2; m2 -> d2 [label="p2"]; a4 -> d2;
+  d2 -> m3 [label="acc_2"]; x -> m3; m3 -> d3 [label="p3"]; a3 -> d3;
+  d3 -> m4 [label="acc_3"]; x -> m4; m4 -> d4 [label="p4"]; a2 -> d4;
+  d4 -> m5 [label="acc_4"]; x -> m5; m5 -> d5 [label="p5"]; a1 -> d5;
+  d5 -> m6 [label="acc_5"]; x -> m6; m6 -> d6 [label="p6"]; a0 -> d6;
+  d6 -> y;
+}

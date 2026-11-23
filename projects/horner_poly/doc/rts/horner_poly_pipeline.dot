@@ -1,0 +1,27 @@
+// Pipeline register transfers of Horner step k, default S_M = 2, S_A = 3 (5 registers).
+// t0 = 5(k-1): cycle offset of step k after x_valid. Registers load every cycle.
+digraph horner_poly_pipeline {
+  rankdir=LR;
+  node [fontname="Helvetica", fontsize=10, shape=box];
+  edge [fontname="Helvetica", fontsize=9];
+
+  in [shape=invhouse, label="acc_{k-1}, ovf_{k-1}\n(AOUT_{k-1}; step 1: a_N, 0)"];
+  xin [shape=invhouse, label="xd_{5(k-1)}\n(step 1: x)"];
+  coef [shape=invhouse, label="a_{N-k}\n(port, stable)"];
+
+  subgraph cluster_step { label="step k"; style=dashed;
+    s1 [label=<<b>k.1  MP</b> (t0+1)<br/>PP_k ← {s_acc⊕s_x, e_acc+e_x−B,<br/>sig_acc·sig_x[11:0], sig_acc·sig_x[23:12],<br/>zero, inf, ovf}>];
+    s2 [label=<<b>k.2  MS</b> (t0+2)<br/>PROD_k ← {…, pp_hi·2^12 + pp_lo}>];
+    s3 [label=<<b>k.3  MR + AS</b> (t0+3)<br/>p_k = special(fp_round(norm(PROD_k)))<br/>ALIGN_k ← align(swap(p_k, a_{N−k}))<br/>ovf ← ovf ∨ ovf(fmul)>];
+    s4 [label=<<b>k.4  AA</b> (t0+4)<br/>SUM_k ← big·8 ± small>];
+    s5 [label=<<b>k.5  AN + AR</b> (t0+5)<br/>acc_k ← special(fp_round(normalize(SUM_k)))<br/>ovf ← ovf ∨ ovf(fadd)>];
+  }
+  subgraph cluster_side { label="side band, per register"; style=dashed;
+    xd [label=<<b>x delay</b><br/>xd_i ← xd_{i−1} (steps 1..N−1)>];
+    vd [label=<<b>valid delay</b><br/>vd_i ← vd_{i−1}, vd_0 = {x_valid, is_special(x)}>];
+  }
+  out [shape=house, label="AOUT_k → step k+1\n(step N: output muxes)"];
+
+  in -> s1; xin -> s1; s1 -> s2 -> s3 -> s4 -> s5 -> out; coef -> s3;
+  xin -> xd [style=dotted]; xd -> out [style=dotted, label="xd_{5k}"];
+}

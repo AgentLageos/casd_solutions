@@ -1,0 +1,33 @@
+// Rejected variant: Estrin's scheme for N = 6, levels = ASAP control steps.
+// f = (a1 x + a0) + (a3 x + a2) x^2 + ((a5 x + a4) + a6 x^2) x^4
+// x^4 = x^2 * x^2 has mobility 1 (ASAP level 2, ALAP level 3).
+digraph horner_poly_estrin_dfg {
+  rankdir=TB;
+  node [fontname="Helvetica", fontsize=11];
+  edge [fontname="Helvetica", fontsize=9];
+
+  x [shape=invhouse, label="x"];
+  a0 [shape=invhouse, label="a0"]; a1 [shape=invhouse, label="a1"]; a2 [shape=invhouse, label="a2"];
+  a3 [shape=invhouse, label="a3"]; a4 [shape=invhouse, label="a4"]; a5 [shape=invhouse, label="a5"];
+  a6 [shape=invhouse, label="a6"];
+
+  subgraph cluster_l1 { label="level 1 (× then +)"; style=filled; fillcolor="#eef3fb";
+    m10 [shape=circle, label="×"]; m32 [shape=circle, label="×"]; m54 [shape=circle, label="×"]; mx2 [shape=circle, label="×\nx²"];
+    s10 [shape=circle, label="+"]; s32 [shape=circle, label="+"]; s54 [shape=circle, label="+"]; }
+  subgraph cluster_l2 { label="level 2 (× then +)"; style=filled; fillcolor="#eefbee";
+    mq0 [shape=circle, label="×"]; mq1 [shape=circle, label="×"]; mx4 [shape=circle, label="×\nx⁴"];
+    sq0 [shape=circle, label="+"]; sq1 [shape=circle, label="+"]; }
+  subgraph cluster_l3 { label="level 3 (× then +)"; style=filled; fillcolor="#fbf3ee";
+    mr [shape=circle, label="×"]; sr [shape=circle, label="+"]; }
+  y [shape=house, label="y"];
+
+  a1 -> m10; x -> m10; m10 -> s10; a0 -> s10;
+  a3 -> m32; x -> m32; m32 -> s32; a2 -> s32;
+  a5 -> m54; x -> m54; m54 -> s54; a4 -> s54;
+  x -> mx2; x -> mx2;
+  s32 -> mq0; mx2 -> mq0; mq0 -> sq0; s10 -> sq0;
+  a6 -> mq1; mx2 -> mq1; mq1 -> sq1; s54 -> sq1;
+  mx2 -> mx4; mx2 -> mx4;
+  sq1 -> mr; mx4 -> mr; mr -> sr; sq0 -> sr;
+  sr -> y;
+}

@@ -1,0 +1,45 @@
+// Sub-operations of one Horner step (fmul, fadd) with the 7 possible cut points.
+// Solid red cuts = registers of the default configuration (S_M = 2, S_A = 3).
+digraph horner_poly_ops_dfg {
+  rankdir=TB;
+  node [fontname="Helvetica", fontsize=10];
+  edge [fontname="Helvetica", fontsize=9];
+
+  acc [shape=invhouse, label="acc_{k-1}"]; x [shape=invhouse, label="x"]; a [shape=invhouse, label="a_{N-k}"];
+
+  subgraph cluster_mul { label="fp_mul"; style=dashed;
+    subgraph cluster_MP { label="MP"; style=filled; fillcolor="#eef3fb";
+      unp_m [shape=box, label="fp_unpack ×2\nsign xor, e_a+e_x-B"];
+      ppl [shape=circle, label="×\nlo"]; pph [shape=circle, label="×\nhi"]; }
+    cut_pp [shape=box, style="filled", fillcolor="#f4a6a6", label="REG_PP", height=0.2];
+    subgraph cluster_MS { label="MS"; style=filled; fillcolor="#eef3fb";
+      padd [shape=circle, label="+\n2P"]; }
+    cut_prod [shape=box, style="filled", fillcolor="#f4a6a6", label="REG_PROD", height=0.2];
+    subgraph cluster_MR { label="MR"; style=filled; fillcolor="#eef3fb";
+      mnorm [shape=trapezium, label="normalize\n(prod >= 2 ?)"]; mrnd [shape=box, label="fp_round"]; mspec [shape=trapezium, label="special\n(zero / inf)"]; }
+    cut_mout [shape=box, style="dashed", label="REG_MOUT", height=0.2];
+  }
+  subgraph cluster_add { label="fp_add"; style=dashed;
+    subgraph cluster_AS { label="AS"; style=filled; fillcolor="#eefbee";
+      unp_a [shape=box, label="fp_unpack ×2"]; cmp [shape=circle, label="<"]; swap [shape=trapezium, label="swap"];
+      dsub [shape=circle, label="-\nd"]; align [shape=box, label=">> d\n+ sticky"]; }
+    cut_align [shape=box, style="filled", fillcolor="#f4a6a6", label="REG_ALIGN", height=0.2];
+    subgraph cluster_AA { label="AA"; style=filled; fillcolor="#eefbee";
+      sadd [shape=circle, label="±\nP+4"]; }
+    cut_sum [shape=box, style="filled", fillcolor="#f4a6a6", label="REG_SUM", height=0.2];
+    subgraph cluster_AN { label="AN"; style=filled; fillcolor="#eefbee";
+      lzc [shape=box, label="lzc"]; nsh [shape=box, label="<< lzc-1\nor >> 1"]; }
+    cut_norm [shape=box, style="dashed", label="REG_NORM", height=0.2];
+    subgraph cluster_AR { label="AR"; style=filled; fillcolor="#eefbee";
+      arnd [shape=box, label="fp_round"]; aspec [shape=trapezium, label="special\n(zero / inf)"]; }
+    cut_aout [shape=box, style="filled", fillcolor="#f4a6a6", label="REG_AOUT", height=0.2];
+  }
+  accn [shape=house, label="acc_k"];
+
+  acc -> unp_m; x -> unp_m; unp_m -> ppl; unp_m -> pph;
+  ppl -> cut_pp; pph -> cut_pp; cut_pp -> padd -> cut_prod -> mnorm -> mrnd -> mspec -> cut_mout;
+  cut_mout -> unp_a [label="p_k"]; a -> unp_a;
+  unp_a -> cmp -> swap; unp_a -> swap; swap -> dsub -> align; swap -> align;
+  align -> cut_align -> sadd -> cut_sum -> lzc -> nsh; cut_sum -> nsh;
+  nsh -> cut_norm -> arnd -> aspec -> cut_aout -> accn;
+}
