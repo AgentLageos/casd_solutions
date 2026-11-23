@@ -1,0 +1,454 @@
+\chapter{Theoretische Vorbereitung}
+\label{ch:theorie}
+
+\section{Datenflussgraph}
+\label{sec:dfg}
+
+Der Entwurf hat zwei Ebenen: die Exponentiation, die modulare Multiplikationen
+aneinanderreiht, und die einzelne modulare Multiplikation, die aus Additionen,
+Subtraktionen und Auswahlen besteht. Für jede Ebene gibt es einen
+Datenflussgraphen (Quellen: \texttt{doc/dfg/*.dot}). Die Zustandsnamen in den
+Knoten sind dieselben wie im Automaten und im Verilog-Code.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.75\textwidth]{figures/modexp_dfg.pdf}
+  \caption{Datenflussgraph auf Ebene der Exponentiation (\texttt{doc/dfg/modexp\_dfg.dot}).
+           Jeder \texttt{MODMUL}-Knoten ist ein Durchlauf des gemeinsamen modularen Multiplizierers.}
+  \label{fig:dfg}
+\end{figure}
+
+Abbildung~\ref{fig:dfg} zeigt die Exponentiationsebene. Von oben nach unten sind zu
+sehen: die Fehlerprüfung $n < 2$ (\sig{S\_CHECK}) mit dem Abzweig nach
+\sig{S\_ERROR}, die Vorreduktion $\mathrm{MODMUL}(1, b)$, die parallel dazu
+gezeichnete Suche nach dem höchsten gesetzten Exponentenbit (\sig{S\_EXP\_SCAN}) mit
+dem Sonderfall $e = 0$, das Laden $R = b'$ und die gestrichelt umrahmte Schleife
+über die restlichen Exponentenbits. In der Schleife folgt auf jede Quadrierung
+abhängig von $e_i$ eine Multiplikation mit $b'$. Wichtig für das Scheduling ist,
+dass Vorreduktion und MSB-Suche voneinander unabhängig sind: Beide hängen nur von
+den geladenen Operanden ab und treffen sich erst bei \sig{S\_EXP\_INIT}. Innerhalb
+der Schleife dagegen hängt jede Operation vom Ergebnis der vorigen ab.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.6\textwidth]{figures/modexp_mm_dfg.pdf}
+  \caption{Datenflussgraph eines Schritts der modularen Multiplikation
+           (\texttt{doc/dfg/modexp\_mm\_dfg.dot}), gruppiert nach den Takten des gewählten Schedules}
+  \label{fig:mmdfg}
+\end{figure}
+
+Abbildung~\ref{fig:mmdfg} zeigt einen Schritt der modularen Multiplikation für ein
+Bit $y_i$. Die Operationen bilden eine Kette: Verdoppeln, $2P - n$, Auswahl nach
+dem Vorzeichen, $+x$, $-n$, erneute Auswahl. Der zweite Teil ($+x$, $-n$, Auswahl)
+wird nur bei $y_i = 1$ gebraucht. Die farbigen Gruppen zeigen bereits die
+Zuordnung zu den Zuständen \sig{S\_MM\_DBL}, \sig{S\_MM\_ADD} und \sig{S\_MM\_SUB}
+im gewählten Schedule (Variante~A unten).
+
+\section{Schedulingvarianten}
+\label{sec:scheduling}
+
+\subsection{Innerhalb eines Multiplikationsschritts}
+
+Da jede Operation vom Ergebnis der vorigen abhängt, sind ASAP- und ALAP-Schedule
+hier identisch. Die Varianten unterscheiden sich darin, wie viele Addierer
+gleichzeitig an der Kette arbeiten (Tabelle~\ref{tab:sched-mm}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Schedulingvarianten eines Multiplikationsschritts}
+  \label{tab:sched-mm}
+  \small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X c c >{\centering\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}X}
+    \toprule
+    Variante & Addierer & Takte/Schritt & Takte/Multipl. & kritischer Pfad \\
+    \midrule
+    \textbf{A: 1 Addierer, 1 Op./Takt (gewählt)} & 1 & 1 / 3 & $32 + 2\,\mathrm{popcount}(y)$, im Mittel 64 & 1 Addierer + 2 Mux \\
+    B: verkettet in einem Takt & 3 & 1 & 32 & 3 Addierer + 3 Mux in Reihe \\
+    C: $2P + \{0,x\} - \{0,n,2n\}$ parallel, Auswahl & 4--5 & 1 & 32 & 1 Addierer (3 Eingänge) + breiter Mux \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Variante~A braucht einen Takt für Bits mit $y_i = 0$ und drei Takte für Bits mit
+$y_i = 1$. Variante~B halbiert die Latenz etwa, braucht aber drei Addierer und hat
+einen dreimal so langen kritischen Pfad. Variante~C ist am schnellsten, braucht
+aber vier bis fünf Addierer und einen breiten Auswahlmultiplexer.
+
+\subsection{Auf Ebene der Exponentiation}
+
+\begin{itemize}
+  \item \textbf{ASAP:} Vorreduktion und MSB-Suche sind unabhängig
+        (Abbildung~\ref{fig:dfg}) und belegen verschiedene Ressourcen (Addierer und
+        \sig{step} gegenüber \sig{E} und \sig{exp}). ASAP startet beide direkt nach
+        dem Laden und spart bis zu $32 - k$ Takte, braucht aber zwei gleichzeitig
+        laufende Steuerfäden.
+  \item \textbf{ALAP:} Die Vorreduktion liegt direkt vor ihrer ersten Verwendung.
+        Im gewählten Automaten läuft sie vor der MSB-Suche, beide also nacheinander
+        in einem einzigen Steuerfaden. Das Ergebnis ist dasselbe wie bei ALAP: keine
+        Überlappung, einfachste Steuerung.
+  \item \textbf{Rechts-nach-links mit zwei Multiplizierern:} Mit $R = R \cdot B$
+        falls $e_i$, $B = B \cdot B$ sind Quadrieren und Multiplizieren unabhängig
+        und können mit zwei Multiplizierern gleichzeitig laufen (Pipelining über die
+        Exponentenbits). Die Latenz sinkt etwa auf die Hälfte, die Fläche des
+        Datenpfads verdoppelt sich ungefähr.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Schedulingvarianten auf Ebene der Exponentiation}
+  \label{tab:sched-exp}
+  \small
+  \begin{tabularx}{\textwidth}{Xccc}
+    \toprule
+    Variante & Multiplizierer & Latenz (Zufall, Takte) & Fläche \\
+    \midrule
+    \textbf{sequentiell, L-nach-R, Vorreduktion vor Suche (gewählt)} & 1 & $\approx 2981$ & $1\times$ \\
+    L-nach-R, Vorreduktion $\parallel$ Suche (ASAP) & 1 & $\approx 2981 - (32-k)$ & $1\times$ + Steuerung \\
+    R-nach-L, Quadrieren $\parallel$ Multiplizieren & 2 & $\approx 2300$ (Schätzung) & $\approx 2\times$ Datenpfad \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Auswahl}
+
+Gewählt wurde Variante~A mit sequentieller Exponentiation von links nach rechts
+(Tabellen~\ref{tab:sched-mm} und~\ref{tab:sched-exp}). Sie hat den kleinsten
+Datenpfad: einen \num{34}-Bit-Addierer/Subtrahierer, keine breiten Multiplexer,
+keinen zweiten Multiplizierer. Die höhere Latenz ist für das Entwurfsziel
+\emph{geringe Fläche} akzeptabel. Die ASAP-Variante wurde verworfen, weil sie
+höchstens \num{32} von im Mittel rund \num{3000} Takten spart, also etwa \SI{1}{\percent},
+dafür aber einen zweiten Steuerfaden kostet.
+
+\section{Architektur des Datenpfads}
+\label{sec:datenpfad}
+
+Der Datenpfad ist aus wenigen parametrierbaren Baublöcken aufgebaut
+(Tabelle~\ref{tab:bausteine}). Schiebeoperationen sind reine Verdrahtung
+(Konkatenationen im Top-Modul) und kosten keine Logik.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Baublöcke (\texttt{source/rtl/})}
+  \label{tab:bausteine}
+  \begin{tabularx}{\textwidth}{lX}
+    \toprule
+    Modul & Funktion \\
+    \midrule
+    \sig{dff\_en\_reg} & Register mit Ladefreigabe und asynchronem, low-aktivem Reset \\
+    \sig{mux2}, \sig{mux\_n} & 2:1- und $N$:1-Multiplexer \\
+    \sig{addsub} & Addierer/Subtrahierer $s = a + (b \oplus \mathit{sub}) + \mathit{sub}$ \\
+    \sig{counter} & Aufwärtszähler mit synchronem Löschen und Freigabe \\
+    \sig{eq\_const} & Vergleich mit einer Konstanten \\
+    \sig{modexp\_state\_handler} & Zustands- und \sig{mode}-Register, Folgezustandslogik \\
+    \sig{modexp\_control\_decoder} & Zustand $\to$ Steuersignale \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Modularer Multiplizierer}
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tikzpicture}[
+      >=Stealth, font=\footnotesize,
+      mux/.style={trapezium, trapezium stretches=true, shape border rotate=270,
+                  draw, minimum width=1.6cm, minimum height=0.7cm, inner sep=1pt},
+      reg/.style={draw, thick, minimum width=1.3cm, minimum height=0.9cm},
+      op/.style={draw, rounded corners, minimum width=1.5cm, minimum height=1.8cm},
+      lab/.style={font=\scriptsize\ttfamily},
+      inst/.style={font=\scriptsize\ttfamily, text=black!70},
+      ctl/.style={font=\scriptsize\ttfamily, text=blue!60!black},
+      cw/.style={->, blue!60!black}]
+    % operand x
+    \node[mux, minimum width=2.2cm] (xmux) at (0,0) {};
+    \node[inst, above=0.35cm of xmux.center, anchor=south, yshift=0.75cm] {u\_x\_mux};
+    \foreach \y/\t in {0.6/1, 0/R, -0.6/B} {
+      \draw[<-] ($(xmux.west)+(0,\y)$) -- ++(-0.6,0) node[lab, left] {\t};
+    }
+    \draw[cw] ($(xmux.south)+(0,-0.45)$) node[ctl, below] {x\_sel = mode} -- (xmux.south);
+    % adder operand B
+    \node[mux] (bmux) at (3,-0.4) {};
+    \node[inst, anchor=south] at ($(bmux.center)+(0,0.85)$) {u\_b\_mux};
+    \draw[->] (xmux.east) -- node[lab, above] {x} ++(0.8,0) |- (bmux.west |- 0,-0.1);
+    \draw[<-] (bmux.west |- 0,-0.7) -- ++(-0.6,0) node[lab, left] {N};
+    \draw[cw] ($(bmux.south)+(0,-0.45)$) node[ctl, below] {sub} -- (bmux.south);
+    % adder operand A
+    \node[mux] (amux) at (3,2.6) {};
+    \node[inst, anchor=south] at ($(amux.center)+(0,0.85)$) {u\_a\_mux};
+    \draw[cw] ($(amux.south)+(0,-0.45)$) node[ctl, below] {a\_shl} -- (amux.south);
+    % adder
+    \node[op] (add) at (5.8,1.3) {\begin{tabular}{c}u\_addsub\\34 Bit\\$A \pm B$\end{tabular}};
+    \draw[->] (amux.east) -- node[lab, above, pos=0.35] {A (33)} (amux.east -| add.north west) |- (add.west |- 0,1.9);
+    \draw[->] (bmux.east) -- node[lab, below, pos=0.35] {B (32)} (bmux.east -| add.south west) |- (add.west |- 0,0.7);
+    \draw[cw] ($(add.south)+(0,-0.45)$) node[ctl, below] {sub} -- (add.south);
+    % conditional subtraction
+    \node[mux] (cmux) at (8.6,1.3) {};
+    \node[inst, anchor=south] at ($(cmux.center)+(0,0.85)$) {u\_csub\_mux};
+    \draw[->] (add.east |- 0,1.0) -- node[lab, above] {s[32:0]} (cmux.west |- 0,1.0);
+    \draw[->] (amux.east) ++(0.25,0) |- (7.6,3.3) |- node[lab, above, pos=0.75] {A} (cmux.west |- 0,1.6);
+    \draw[->, red!70!black] (add.east |- 0,0.45) -- node[lab, below, text=red!70!black] {s[33]} (7.3,0.45) -- (7.3,0.15) -| (cmux.south);
+    % clear and P register
+    \node[mux] (pmux) at (10.6,1.3) {};
+    \node[inst, anchor=south] at ($(pmux.center)+(0,0.85)$) {u\_p\_mux};
+    \draw[->] (cmux.east) -- ++(0.3,0) |- node[lab, above, pos=0.75] {csub} (pmux.west |- 0,1.6);
+    \draw[<-] (pmux.west |- 0,1.0) -- ++(-0.35,0) node[lab, left] {0};
+    \draw[cw] ($(pmux.south)+(0,-0.45)$) node[ctl, below] {p\_clr} -- (pmux.south);
+    \node[reg] (preg) at (12.6,1.3) {\begin{tabular}{c}P\\33 Bit\end{tabular}};
+    \node[inst, anchor=south] at (preg.north) {u\_p\_register};
+    \draw[->] (pmux.east) -- (preg.west);
+    \draw[cw] ($(preg.south)+(0,-0.45)$) node[ctl, below] {p\_en} -- (preg.south);
+    % feedback P / 2P
+    \draw[->] (preg.east) -- ++(0.3,0) |- (1.6,4.0) |- node[lab, above, pos=0.8] {P} (amux.west |- 0,2.9);
+    \draw[->] (1.6,2.9) |- node[lab, below, pos=0.8] {2P} (amux.west |- 0,2.3);
+    \fill (1.6,2.9) circle (1.2pt);
+    \node[lab, anchor=north west, align=left] at ($(preg.east)+(0.35,-0.15)$) {P[31:0]\\$\to$ B, R};
+  \end{tikzpicture}}
+  \caption{Modularer Multiplizierer mit einem Addierer/Subtrahierer. Schwarz: Daten,
+           blau: Steuersignale aus \sig{u\_control\_decoder}, rot: Vorzeichenbit,
+           das die bedingte Subtraktion steuert. Instanznamen wie in \texttt{modexp.v}.}
+  \label{fig:modmul}
+\end{figure}
+
+Abbildung~\ref{fig:modmul} zeigt den Kern des Datenpfads. Der Operand $x$ wird mit
+\sig{u\_x\_mux} aus $1$, \sig{R} und \sig{B} gewählt; die Eingangsreihenfolge ist so
+gewählt, dass das Auswahlsignal direkt das \sig{mode}-Register ist
+(\sig{RED} = 0 $\to$ 1, \sig{SQ} = 1 $\to$ \sig{R}, \sig{MUL} = 2 $\to$ \sig{B}) und
+keine Dekodierung braucht. \sig{u\_a\_mux} wählt $P$ oder $2P$ (Verdopplung durch
+Verdrahtung), \sig{u\_b\_mux} wählt $x$ oder \sig{N}. Der einzige Addierer
+\sig{u\_addsub} rechnet mit \num{34} Bit, beide Operanden werden mit Nullen
+erweitert. Bei einer Subtraktion entscheidet sein Vorzeichenbit \sig{s[33]} über
+\sig{u\_csub\_mux}, ob die Differenz oder der alte Wert $A$ übernommen wird; das
+ist die bedingte Subtraktion. Bei einer Addition ist \sig{s[33]} immer 0
+(Abschnitt~\ref{sec:genauigkeit}), sodass derselbe Multiplexer die Summe
+durchreicht. \sig{u\_p\_mux} löscht \sig{P} zu Beginn jeder Multiplikation.
+
+Die drei Takte eines Schritts mit $y_i = 1$ belegen den Datenpfad so:
+\begin{center}
+  \small
+  \begin{tabular}{lcccl}
+    \toprule
+    Zustand & \sig{a\_shl} & \sig{sub} & \sig{x\_sel} & Ergebnis in \sig{P} \\
+    \midrule
+    \sig{S\_MM\_DBL} & 1 & 1 & -- & $2P \ge n\ ?\ 2P - n : 2P$ \\
+    \sig{S\_MM\_ADD} & 0 & 0 & \sig{mode} & $P + x$ \\
+    \sig{S\_MM\_SUB} & 0 & 1 & -- & $P \ge n\ ?\ P - n : P$ \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\paragraph{Erwarteter kritischer Pfad.} Der längste kombinatorische Pfad führt
+von \sig{P} über \sig{u\_a\_mux}, die \num{34}-Bit-Übertragskette von
+\sig{u\_addsub}, das Vorzeichenbit \sig{s[33]} als Auswahlsignal von
+\sig{u\_csub\_mux} und \sig{u\_p\_mux} zurück nach \sig{P}. Das Vorzeichenbit ist
+das letzte Bit der Übertragskette und steuert anschließend \num{33} Multiplexer
+gleichzeitig, hat also eine hohe Last. Die Synthese bestätigt oder widerlegt diese
+Erwartung (Abschnitt~\ref{sec:synthese}).
+
+\subsection{Operandenregister und Zähler}
+
+Tabelle~\ref{tab:instanzen} listet alle Instanzen des Top-Moduls. Neben dem
+Multiplizierer gehören dazu die Operandenregister mit ihren Multiplexern, zwei
+\num{5}-Bit-Zähler und vier Vergleicher mit Konstanten, die die Statussignale für
+den Automaten erzeugen.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Instanzen des Datenpfads (\texttt{source/rtl/modexp.v}), $W = 32$}
+  \label{tab:instanzen}
+  \scriptsize
+  \begin{tabularx}{\textwidth}{llrX}
+    \toprule
+    Instanz & Modul & Bit & Funktion \\
+    \midrule
+    \sig{u\_n\_register} & \sig{dff\_en\_reg} & 32 & \sig{N} $\leftarrow$ \{\sig{N[23:0]}, \sig{E[31:24]}\} (Ladekette) \\
+    \sig{u\_e\_mux} & \sig{mux2} & 32 & \{\sig{E[23:0]}, \sig{Y[31:24]}\} (Laden) / \{\sig{E[30:0]}, 0\} (Schieben um 1) \\
+    \sig{u\_e\_register} & \sig{dff\_en\_reg} & 32 & \sig{E} \\
+    \sig{u\_y\_mux} & \sig{mux\_n} (3) & 32 & \{\sig{Y[23:0]}, \sig{din}\} / \{\sig{Y[30:0]}, 0\} / \sig{R} \\
+    \sig{u\_y\_register} & \sig{dff\_en\_reg} & 32 & \sig{Y} \\
+    \sig{u\_b\_register} & \sig{dff\_en\_reg} & 32 & \sig{B} $\leftarrow$ \sig{P[31:0]} \\
+    \sig{u\_r\_mux} & \sig{mux\_n} (5) & 32 & \sig{P[31:0]} / \sig{B} / \{\sig{R[23:0]}, 0x00\} / 0 / 1 \\
+    \sig{u\_r\_register} & \sig{dff\_en\_reg} & 32 & \sig{R} \\
+    \sig{u\_x\_mux} & \sig{mux\_n} (3) & 32 & Operand $x$: 1 / \sig{R} / \sig{B}, Auswahl = \sig{mode} \\
+    \sig{u\_a\_mux} & \sig{mux2} & 33 & Addiereroperand A: \sig{P} / \{\sig{P[31:0]}, 0\} (= $2P$) \\
+    \sig{u\_b\_mux} & \sig{mux2} & 32 & Addiereroperand B: $x$ / \sig{N} \\
+    \sig{u\_addsub} & \sig{addsub} & 34 & $s = A + (\mathit{sub}\ ?\ \overline{B} : B) + \mathit{sub}$ \\
+    \sig{u\_csub\_mux} & \sig{mux2} & 33 & \sig{s[33]} ? A : \sig{s[32:0]} (bedingte Subtraktion) \\
+    \sig{u\_p\_mux} & \sig{mux2} & 33 & \sig{csub} / 0 (Löschen) \\
+    \sig{u\_p\_register} & \sig{dff\_en\_reg} & 33 & \sig{P} \\
+    \sig{u\_step\_counter} & \sig{counter} & 5 & Bit-/Bytezähler \\
+    \sig{u\_step\_last\_cmp} & \sig{eq\_const} (31) & 5 & \sig{step\_last} = (\sig{step} == 31) \\
+    \sig{u\_byte\_last\_cmp} & \sig{eq\_const} (3) & 5 & \sig{byte\_last} = (\sig{step} == 3) \\
+    \sig{u\_exp\_counter} & \sig{counter} & 5 & Positionszähler im Exponenten \\
+    \sig{u\_exp\_last\_cmp} & \sig{eq\_const} (31) & 5 & \sig{exp\_last} = (\sig{exp} == 31), d.\,h.\ Bitposition 0 \\
+    \sig{u\_n\_lt2\_cmp} & \sig{eq\_const} (0) & 31 & \sig{n\_lt2} = (\sig{N[31:1]} == 0) \\
+    \sig{u\_err\_register} & \sig{dff\_en\_reg} & 1 & \sig{err} $\leftarrow$ \sig{n\_lt2} in \sig{S\_CHECK} \\
+    \sig{u\_state\_handler} & \sig{modexp\_state\_handler} & -- & Zustand + \sig{mode}, Folgezustandslogik \\
+    \sig{u\_control\_decoder} & \sig{modexp\_control\_decoder} & -- & Zustand $\to$ Steuersignale \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Der Vergleich $n < 2$ braucht keinen Komparator: $n < 2$ gilt genau dann, wenn die
+Bits \sig{N[31:1]} alle 0 sind. Die Statussignale an den Automaten sind \sig{start},
+\sig{n\_lt2}, \sig{e\_msb} = \sig{E[31]}, \sig{y\_msb} = \sig{Y[31]},
+\sig{step\_last}, \sig{byte\_last} und \sig{exp\_last}.
+
+\section{Register-Transfer-Folgen}
+\label{sec:rt}
+
+Tabelle~\ref{tab:rt} gibt für jeden Zustand die Registertransfers, die aktiven
+Steuersignale und den Folgezustand an. Abbildung~\ref{fig:rt} zeigt dieselben Folgen als Graph:
+ein Kasten je Zustand mit seinen Registertransfers, Rauten für die Verzweigungsbedingungen. $\leftarrow$ bedeutet Übernahme am Ende des
+Takts; nicht genannte Register halten ihren Wert. Die Steuersignalnamen sind die
+Ausgänge von \sig{modexp\_control\_decoder}. \sig{DONE(mode)} steht für das
+Rücksprungziel des Multiplizierers: \sig{S\_RED\_DONE}, \sig{S\_SQ\_DONE} oder
+\sig{S\_MUL\_DONE}.
+
+\begin{table}[p]
+  \centering
+  \caption{Register-Transfer-Folgen (Quelle: \texttt{doc/design.md}, \texttt{modexp\_control\_decoder.v})}
+  \label{tab:rt}
+  \scriptsize
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{\textwidth}{>{\ttfamily}l X X >{\raggedright\arraybackslash}p{3.3cm}}
+    \toprule
+    \normalfont Zustand & Registertransfers & aktive Steuersignale & Folgezustand \\
+    \midrule
+    S\_IDLE & \sig{step} $\leftarrow$ 0 & \sig{step\_clr} & \sig{start} ? \sig{S\_LOAD\_N} : \sig{S\_IDLE} \\
+    S\_LOAD\_N & \{\sig{N},\sig{E},\sig{Y}\} $\leftarrow$ \{\sig{N},\sig{E},\sig{Y}\}$\ll$8 | \sig{din}; \sig{step} $\leftarrow$ \sig{byte\_last} ? 0 : \sig{step}+1 & \sig{n\_en}, \sig{e\_en}, \sig{e\_sel}=0, \sig{y\_en}, \sig{y\_sel}=0, \sig{step\_en}, \sig{step\_clr}=\sig{byte\_last} & \sig{byte\_last} ? \sig{S\_LOAD\_E} : \sig{S\_LOAD\_N} \\
+    S\_LOAD\_E & wie \sig{S\_LOAD\_N} & wie \sig{S\_LOAD\_N} & \sig{byte\_last} ? \sig{S\_LOAD\_B} : \sig{S\_LOAD\_E} \\
+    S\_LOAD\_B & wie \sig{S\_LOAD\_N} & wie \sig{S\_LOAD\_N} & \sig{byte\_last} ? \sig{S\_CHECK} : \sig{S\_LOAD\_B} \\
+    S\_CHECK & \sig{err} $\leftarrow$ \sig{n\_lt2}; \sig{exp} $\leftarrow$ 0 & \sig{err\_en}, \sig{exp\_clr}, \sig{step\_clr} & \sig{n\_lt2} ? \sig{S\_ERROR} : \sig{S\_RED\_INIT} \\
+    S\_ERROR & \sig{R} $\leftarrow$ 0 & \sig{r\_en}, \sig{r\_sel}=3, \sig{step\_clr} & \sig{S\_OUT} \\
+    S\_RED\_INIT & \sig{P} $\leftarrow$ 0; \sig{mode} $\leftarrow$ \sig{RED}; \sig{step} $\leftarrow$ 0 & \sig{p\_en}, \sig{p\_clr}, \sig{step\_clr} & \sig{S\_MM\_DBL} \\
+    S\_MM\_DBL & \sig{P} $\leftarrow$ csub($2P - \sig{N}$); \sig{Y} $\leftarrow$ \sig{Y}$\ll$1; falls $\overline{\sig{y\_msb}}$: \sig{step} $\leftarrow$ \sig{step}+1 & \sig{a\_shl}, \sig{sub}, \sig{p\_en}, \sig{y\_en}, \sig{y\_sel}=1, \sig{step\_en}=$\overline{\sig{y\_msb}}$ & \sig{y\_msb} ? \sig{S\_MM\_ADD} : (\sig{step\_last} ? \sig{DONE(mode)} : \sig{S\_MM\_DBL}) \\
+    S\_MM\_ADD & \sig{P} $\leftarrow$ \sig{P} + $x$ & \sig{p\_en}, \sig{x\_sel}=\sig{mode} & \sig{S\_MM\_SUB} \\
+    S\_MM\_SUB & \sig{P} $\leftarrow$ csub(\sig{P} $-$ \sig{N}); \sig{step} $\leftarrow$ \sig{step}+1 & \sig{sub}, \sig{p\_en}, \sig{step\_en} & \sig{step\_last} ? \sig{DONE(mode)} : \sig{S\_MM\_DBL} \\
+    S\_RED\_DONE & \sig{B} $\leftarrow$ \sig{P} & \sig{b\_en}, \sig{step\_clr} & \sig{S\_EXP\_SCAN} \\
+    S\_EXP\_SCAN & falls $\overline{\sig{e\_msb}} \wedge \overline{\sig{exp\_last}}$: \sig{E} $\leftarrow$ \sig{E}$\ll$1, \sig{exp} $\leftarrow$ \sig{exp}+1 & \sig{e\_en}, \sig{e\_sel}=1, \sig{exp\_en} (beide $= \overline{\sig{e\_msb}} \wedge \overline{\sig{exp\_last}}$), \sig{step\_clr} & \sig{e\_msb} ? \sig{S\_EXP\_INIT} : (\sig{exp\_last} ? \sig{S\_RES\_ONE} : \sig{S\_EXP\_SCAN}) \\
+    S\_RES\_ONE & \sig{R} $\leftarrow$ 1 & \sig{r\_en}, \sig{r\_sel}=4, \sig{step\_clr} & \sig{S\_OUT} \\
+    S\_EXP\_INIT & \sig{R} $\leftarrow$ \sig{B}; falls $\overline{\sig{exp\_last}}$: \sig{E} $\leftarrow$ \sig{E}$\ll$1, \sig{exp} $\leftarrow$ \sig{exp}+1 & \sig{r\_en}, \sig{r\_sel}=1, \sig{e\_en}, \sig{e\_sel}=1, \sig{exp\_en} ($= \overline{\sig{exp\_last}}$), \sig{step\_clr} & \sig{exp\_last} ? \sig{S\_OUT} : \sig{S\_SQ\_INIT} \\
+    S\_SQ\_INIT & \sig{Y} $\leftarrow$ \sig{R}; \sig{P} $\leftarrow$ 0; \sig{mode} $\leftarrow$ \sig{SQ}; \sig{step} $\leftarrow$ 0 & \sig{y\_en}, \sig{y\_sel}=2, \sig{p\_en}, \sig{p\_clr}, \sig{step\_clr} & \sig{S\_MM\_DBL} \\
+    S\_SQ\_DONE & \sig{R} $\leftarrow$ \sig{P} & \sig{r\_en}, \sig{r\_sel}=0, \sig{step\_clr} & \sig{e\_msb} ? \sig{S\_MUL\_INIT} : \sig{S\_EXP\_NEXT} \\
+    S\_MUL\_INIT & \sig{Y} $\leftarrow$ \sig{R}; \sig{P} $\leftarrow$ 0; \sig{mode} $\leftarrow$ \sig{MUL}; \sig{step} $\leftarrow$ 0 & \sig{y\_en}, \sig{y\_sel}=2, \sig{p\_en}, \sig{p\_clr}, \sig{step\_clr} & \sig{S\_MM\_DBL} \\
+    S\_MUL\_DONE & \sig{R} $\leftarrow$ \sig{P} & \sig{r\_en}, \sig{r\_sel}=0, \sig{step\_clr} & \sig{S\_EXP\_NEXT} \\
+    S\_EXP\_NEXT & falls $\overline{\sig{exp\_last}}$: \sig{E} $\leftarrow$ \sig{E}$\ll$1, \sig{exp} $\leftarrow$ \sig{exp}+1 & \sig{e\_en}, \sig{e\_sel}=1, \sig{exp\_en} ($= \overline{\sig{exp\_last}}$), \sig{step\_clr} & \sig{exp\_last} ? \sig{S\_OUT} : \sig{S\_SQ\_INIT} \\
+    S\_OUT & \sig{dout} = \sig{R[31:24]}; \sig{R} $\leftarrow$ \sig{R}$\ll$8; \sig{step} $\leftarrow$ \sig{step}+1 & \sig{dout\_valid}, \sig{r\_en}, \sig{r\_sel}=2, \sig{step\_en} & \sig{byte\_last} ? \sig{S\_DONE} : \sig{S\_OUT} \\
+    S\_DONE & -- & \sig{done}, \sig{step\_clr} & \sig{S\_IDLE} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[height=0.88\textheight, width=\textwidth, keepaspectratio]{figures/modexp_rts.pdf}
+  \caption{Register-Transfer-Folgen als Graph (\texttt{doc/rts/modexp\_rts.dot}). Kästen:
+           Zustände mit ihren Registertransfers ($\leftarrow$ = Übernahme am Taktende),
+           Rauten: Verzweigungsbedingungen mit den Ausgängen 1/0 bzw.\ dem Wert von
+           \sig{mode}. Gestrichelt umrahmt: der gemeinsam genutzte modulare Multiplizierer.}
+  \label{fig:rt}
+\end{figure}
+
+Einige Punkte der Tabelle verdienen eine Erläuterung:
+
+\begin{itemize}
+  \item \textbf{Operandenzuordnung.} Bei der Quadrierung ist $y$ die Kopie von
+        \sig{R} in \sig{Y} und $x$ = \sig{R} selbst, das während der Multiplikation
+        unverändert bleibt. Bei der Multiplikation ist $y$ wieder die Kopie von
+        \sig{R}, $x$ = \sig{B}. Bei der Vorreduktion ist $y = b$ (seit dem Laden in
+        \sig{Y}) und $x = 1$. \sig{Y} wird bei jedem Schritt um ein Bit
+        nach links geschoben, sodass \sig{y\_msb} immer das aktuelle Bit $y_i$ ist.
+  \item \textbf{\sig{step} wird in jedem nicht zählenden Zustand gelöscht}
+        (Vorgabewert \sig{step\_clr} = 1 im Decoder). Damit ist \sig{step} beim
+        Eintritt in \sig{S\_LOAD\_*}, \sig{S\_MM\_DBL} und \sig{S\_OUT} sicher 0.
+  \item \textbf{Mealy-Anteile.} Fast alle Steuersignale hängen nur vom Zustand ab.
+        Ausnahmen sind \sig{step\_en} in \sig{S\_MM\_DBL} (abhängig von
+        \sig{y\_msb}: bei $y_i = 1$ zählt erst \sig{S\_MM\_SUB}), \sig{step\_clr} in
+        \sig{S\_LOAD\_*} und die Freigaben von \sig{E} und \sig{exp} in
+        \sig{S\_EXP\_*} (abhängig von \sig{e\_msb} und \sig{exp\_last}).
+  \item \textbf{Vorreduktion vor der MSB-Suche.} \sig{S\_RED\_DONE} führt immer
+        nach \sig{S\_EXP\_SCAN}; die Reihenfolge entspricht dem gewählten
+        sequentiellen Schedule (Abschnitt~\ref{sec:scheduling}).
+\end{itemize}
+
+\section{FSM-Zustandsgraph und Zustandskodierung}
+\label{sec:fsm}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[height=0.88\textheight, width=\textwidth, keepaspectratio]{figures/modexp_fsm.pdf}
+  \caption{Zustandsgraph des Automaten mit 21 Zuständen und 39 Kanten
+           (\texttt{doc/fsm/modexp\_fsm.dot}). Gestrichelt umrahmt: die gemeinsam genutzten
+           Zustände des modularen Multiplizierers.}
+  \label{fig:fsm}
+\end{figure}
+
+Abbildung~\ref{fig:fsm} zeigt den Zustandsgraphen. Er gliedert sich in fünf Phasen:
+Laden (\sig{S\_LOAD\_N/E/B}, je eine Schleife über vier Bytes), Prüfung
+(\sig{S\_CHECK}), Vorreduktion und MSB-Suche (\sig{S\_RED\_*}, \sig{S\_EXP\_SCAN}),
+die Exponentiationsschleife (\sig{S\_SQ\_*}, \sig{S\_MUL\_*}, \sig{S\_EXP\_NEXT})
+und die Ausgabe (\sig{S\_OUT}, \sig{S\_DONE}). Alle drei Multiplikationen
+(Vorreduktion, Quadrierung, Multiplikation) laufen durch dieselben Zustände
+\sig{S\_MM\_DBL}, \sig{S\_MM\_ADD} und \sig{S\_MM\_SUB}.
+
+\paragraph{Das \sig{mode}-Register als Rücksprungadresse.} Die drei Zustände des
+Multiplizierers werden wie ein Unterprogramm aufgerufen. Das \num{2}-Bit-Register
+\sig{mode} (\sig{RED} = 0, \sig{SQ} = 1, \sig{MUL} = 2) wird in
+\sig{S\_RED\_INIT}, \sig{S\_SQ\_INIT} und \sig{S\_MUL\_INIT} gesetzt und bestimmt
+am Ende der Multiplikation den Folgezustand \sig{DONE(mode)} sowie über
+\sig{x\_sel} den Operanden $x$. Ohne \sig{mode} müssten die drei Zustände dreimal
+vorhanden sein: \num{27} statt \num{21} Zustände und eine größere
+Folgezustandslogik. Streng genommen ist \sig{mode} Teil des Zustands; der
+Automat hat damit $21$ benannte Zustände, von denen drei mit drei
+\sig{mode}-Werten kombiniert werden.
+
+\paragraph{Verzweigungen.} Die Anforderung von mindestens einer Verzweigung ist
+mehrfach erfüllt:
+\begin{itemize}
+  \item \sig{S\_CHECK}: Fehler oder Berechnung (\sig{n\_lt2});
+  \item \sig{S\_MM\_DBL}: weiter mit Addition (\sig{y\_msb}), nächstes Bit oder
+        Rücksprung nach \sig{mode};
+  \item \sig{S\_MM\_SUB}: nächstes Bit oder Rücksprung nach \sig{mode};
+  \item \sig{S\_EXP\_SCAN}: Dreifachverzweigung -- MSB gefunden, $e = 0$ oder
+        weitersuchen;
+  \item \sig{S\_EXP\_INIT} und \sig{S\_EXP\_NEXT}: letztes Exponentenbit oder nicht;
+  \item \sig{S\_SQ\_DONE}: Exponentenbit gesetzt, also multiplizieren oder nicht;
+  \item die Zählschleifen in \sig{S\_LOAD\_*} und \sig{S\_OUT}.
+\end{itemize}
+
+Die interessanteste Verzweigung ist \sig{S\_MM\_DBL}: Sie hat fünf mögliche
+Folgezustände (sich selbst, \sig{S\_MM\_ADD} und die drei \sig{DONE}-Zustände) und
+entscheidet abhängig von einem Datenbit ($y_i$), ob ein Schritt einen oder drei Takte
+dauert. Dadurch ist die Latenz datenabhängig (Gleichung~\eqref{eq:latenz}).
+
+\paragraph{Zustandskodierung.} Die \num{21} Zustände sind binär mit \num{5} Bit
+kodiert (Tabelle~\ref{tab:kodierung}). Binärkodierung braucht die wenigsten
+Flipflops (\num{5} statt \num{21} bei One-Hot), was dem Flächenziel dient. Die
+Folgezustandslogik ist in beiden Fällen klein, und die Taktperiode wird vom
+\num{34}-Bit-Addierer im Datenpfad bestimmt, nicht vom Automaten. Die Codes
+\numrange{21}{31} sind unbenutzt; der \sig{default}-Zweig führt aus ihnen nach
+\sig{S\_IDLE}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Zustandskodierung (\texttt{modexp\_state\_handler.v})}
+  \label{tab:kodierung}
+  \small
+  \begin{tabular}{rl@{\qquad}rl@{\qquad}rl}
+    \toprule
+    Code & Zustand & Code & Zustand & Code & Zustand \\
+    \midrule
+    0 & \sig{S\_IDLE}     & 7  & \sig{S\_MM\_DBL}   & 14 & \sig{S\_SQ\_INIT} \\
+    1 & \sig{S\_LOAD\_N}  & 8  & \sig{S\_MM\_ADD}   & 15 & \sig{S\_SQ\_DONE} \\
+    2 & \sig{S\_LOAD\_E}  & 9  & \sig{S\_MM\_SUB}   & 16 & \sig{S\_MUL\_INIT} \\
+    3 & \sig{S\_LOAD\_B}  & 10 & \sig{S\_RED\_DONE} & 17 & \sig{S\_MUL\_DONE} \\
+    4 & \sig{S\_CHECK}    & 11 & \sig{S\_EXP\_SCAN} & 18 & \sig{S\_EXP\_NEXT} \\
+    5 & \sig{S\_ERROR}    & 12 & \sig{S\_RES\_ONE}  & 19 & \sig{S\_OUT} \\
+    6 & \sig{S\_RED\_INIT} & 13 & \sig{S\_EXP\_INIT} & 20 & \sig{S\_DONE} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Die Anforderung von mindestens \num{16} Zuständen ist mit \num{21} Zuständen
+erfüllt.

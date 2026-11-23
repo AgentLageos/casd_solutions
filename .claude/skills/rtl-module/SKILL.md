@@ -75,7 +75,7 @@ projects/<name>/
   sim/verilator/           local verilator flow: Makefile, .lcp_block (not sent to the cluster)
   syn/                     dc_shell run dir: Makefile, design.tcl, sdc/<top>.sdc, scripts/
   lay/                     innovus run dir: Makefile, design.tcl, pins.tcl, scripts/
-  doc/                     design.md, log.md, dfg/, fsm/ (+ .lcp_block)
+  doc/                     design.md, log.md, dfg/, rts/, fsm/ (+ .lcp_block)
 ```
 
 `sim/rtl.f` is the single RTL file list: ncverilog (`-f`), verilator and
@@ -232,17 +232,31 @@ for Phase 3 and the source the report skill uses later. Contents:
    type for each, and the reason for the chosen one w.r.t. the design goal.
 7. **Datapath** from building blocks: list of operator, register, mux, ROM and
    counter instances with widths (these become the modules of Phase 3).
-8. **RT sequences:** table with one row per state: state name, register transfers,
-   active control signals, next state / branch condition.
+8. **RT sequences**, derived from the chosen schedule: every control step becomes one
+   or more states, every operation a register transfer on a named datapath instance
+   (`P ← csub(P - N)`; `←` = load at the end of the cycle, unlisted registers hold).
+   Two forms with the same content:
+   - **Table** in `doc/design.md`: one row per state: state name, register
+     transfers, active control signals, next state / branch condition.
+   - **Graph** `doc/rts/<top>_rts.dot` (+ SVG): one node per state
+     (`shape=box`, label = state name in bold on the first line, then one
+     register transfer per line, conditional transfers as `if c: ...`; control
+     signals are left out, they are in the table), edges = transitions labeled with
+     the branch condition, branches drawn as a `shape=diamond` node with the
+     condition and `1`/`0` edges so a branch is visible at a glance. Group
+     sub-sequences (e.g. a shared multiplier loop) in a dashed `subgraph cluster_*`
+     like the FSM graph. Every state of the FSM graph appears exactly once.
 9. **FSM:** state graph as `doc/fsm/<top>_fsm.dot` (+ SVG), state encoding
    (binary / one-hot / gray, register width, reason). Check: **≥ 16 states, ≥ 1
    branch**. State names (`S_IDLE`, `S_LOAD`, ...) are used unchanged in the RT
-   table, the graph and the Verilog.
+   table, the RT graph, the FSM graph and the Verilog. Check that RT table, RT graph
+   and FSM graph have the same set of states and transitions.
 
 Log entry: the chosen schedule and encoding and why, the variants that were rejected,
 and how the 16 states / branch requirement is met.
 
-**Checkpoint:** present the chosen schedule, datapath and state list, wait for OK.
+**Checkpoint:** present the chosen schedule, datapath, state list and the rendered
+RT and FSM graphs, wait for OK.
 
 ## Phase 3: RTL
 
@@ -257,7 +271,8 @@ verilator is installed and fix everything. Do the checks at the end of
 `references/modular-rtl.md`.
 
 Log entry: the module hierarchy, every place where the RTL deviates from
-`doc/design.md` (and update `design.md` so it matches again), lint warnings that were
+`doc/design.md` (and update `design.md`, the RT graph and the FSM graph so they
+match again), lint warnings that were
 fixed or deliberately kept and why.
 
 **Checkpoint:** show the module hierarchy (tree), lint result, state count.

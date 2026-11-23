@@ -227,6 +227,10 @@ Status signals to the FSM: `start`, `n_lt2`, `e_msb = E[31]`, `y_msb = Y[31]`,
 
 ## 8. RT sequences
 
+RT graph: `doc/rts/modexp_rts.dot` (`.svg`), same register transfers and transitions as the
+table below (without control signals); diamonds are the branch conditions, so all 39
+transitions of the FSM graph appear.
+
 Notation: `←` = register load at the end of the cycle. Registers not listed hold
 their value. Control signal names are those of `modexp_control_decoder`. `mode`
 selects the target after a modmul: `→ DONE(mode)` = `S_RED_DONE` / `S_SQ_DONE` /

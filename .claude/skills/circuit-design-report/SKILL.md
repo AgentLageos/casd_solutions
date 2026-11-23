@@ -1,6 +1,6 @@
 ---
 name: circuit-design-report
-description: Write the written report (Beleg) for an RTL module project in projects/<name>/ (datapath + FSM in Verilog, simulation, synthesis, place & route) as a LaTeX project cloned from the LaTeX template repository into projects/<name>/report/. Takes the requirements file `report` in the repo root and the project as sources, writes everything that can be derived from the project, and leaves clearly marked placeholders for results that only exist on the EDA cluster (synthesis/P&R reports, layout screenshots, waveforms, coverage numbers). Use when the user asks to write, draft, structure or extend a report, Beleg, documentation or thesis chapter for one of the hardware projects.
+description: Write the written report (Beleg) for an RTL module project in projects/<name>/ (datapath + FSM in Verilog, simulation, synthesis, place & route) as a LaTeX project in projects/<name>/report/, set up from the LaTeX template repository and tracked by the main repo. Takes the requirements file `report` in the repo root and the project as sources, writes everything that can be derived from the project, and leaves clearly marked placeholders for results that only exist on the EDA cluster (synthesis/P&R reports, layout screenshots, waveforms, coverage numbers). Use when the user asks to write, draft, structure or extend a report, Beleg, documentation or thesis chapter for one of the hardware projects.
 ---
 
 # Report for a circuit design project
@@ -8,10 +8,27 @@ description: Write the written report (Beleg) for an RTL module project in proje
 Adapted from the skill of the same name in `../fft`. Projects here are created by the
 `rtl-module` skill, so their layout is known (see below).
 
+## Ask first: language and author
+
+Before anything else, ask both questions in one AskUserQuestion call, even if an
+earlier report or the requirements file suggests an answer:
+
+1. **Language:** German or English. This sets babel (`ngerman` / `english`), all
+   prose, chapter and section headings, captions, the bibliography heading, and
+   the labels of the placeholder macros (see
+   [Placeholders](#placeholders)). Code identifiers (states, signals, modules)
+   stay as in the code in both languages.
+2. **Author:** add a name (the user types it via "Other"), or leave it blank.
+   With a name, set `\author{<name>}`. Blank means `\author{}`: no name anywhere
+   in the document (title page, PDF metadata, headers), and no `\authornote`
+   asking for it. Don't take a name from git config or an earlier report.
+
+Record both answers and apply them consistently in every file of the report.
+
 ## Inputs
 
-Find these before writing anything. Ask only for what you cannot find, plus the
-base instance for scalable RTL (see [Scalable RTL](#scalable-rtl-ask-which-instance-is-the-base)),
+Find these before writing anything. Apart from language and author (asked
+above), ask only for what you cannot find, plus the base instance for scalable RTL (see [Scalable RTL](#scalable-rtl-ask-which-instance-is-the-base)),
 which you always ask for.
 
 1. **Requirements file:** `report` in the repo root. It defines the chapters and
@@ -46,7 +63,7 @@ sim/, sim/verilator/         ncverilog flow (cluster), verilator flow (local)
 syn/, lay/                   Design Compiler and Innovus run dirs, scripts/, sdc/
 doc/design.md                design document of Phase 2 (current state)
 doc/log.md                   append-only project log: decisions, bugs, results per phase
-doc/dfg/, doc/fsm/           Graphviz sources (.dot) and SVGs of DFG and state graph
+doc/dfg/, doc/rts/, doc/fsm/ Graphviz sources (.dot) and SVGs of DFG, RT sequences, state graph
 ```
 
 - **`doc/log.md` is the history, `doc/design.md` and the code the current state.**
@@ -90,12 +107,14 @@ Record the answer and describe the chosen instance consistently in every chapter
 
 ## Hard rules
 
-1. **The report lives in `projects/<name>/report/`**, a fresh clone of the
-   template. It has its own `.git` and is listed in the project `.gitignore`; put a
-   `.lcp_block` into it so it is not sent to the cluster. If the directory already
-   exists, look at it and ask before reusing or replacing it.
-2. **Nothing is staged, committed or pushed**, neither in the report clone nor in
-   the main repo. Don't modify the design project (RTL, tests, flow, doc/) at all;
+1. **The report lives in `projects/<name>/report/` and is part of the main
+   repo.** Clone the template there and delete the clone's `.git` right away, so
+   the files are plain files tracked by the main repo (no nested repo, no
+   submodule, nothing pushed to the template's remote). Only `report/build/` is
+   ignored (project `.gitignore`); the PDF is rebuilt by `make`. Put a
+   `.lcp_block` into `report/` so it is not sent to the cluster. If the directory
+   already exists, look at it and ask before reusing or replacing it.
+2. **Nothing is staged, committed or pushed** in the main repo. Don't modify the design project (RTL, tests, flow, doc/) at all;
    if you find a problem there, report it.
 3. **Never invent results.** Everything that needs an EDA tool run (area, timing
    slack, critical path, utilization, power, cell count, coverage percentages,
@@ -135,10 +154,11 @@ item of the requirements file:
 | Verifikation | README test plan, `doc/log.md` (bugs found, coverage) | write |
 | Kritischer Timingpfad | `syn/reports/*timing*` (cluster) | placeholder |
 | DFG | `doc/dfg/<top>_dfg.dot` | figure |
+| RT-Folgen | `doc/rts/<top>_rts.dot` (graph), RT table in `doc/design.md` | figure + table |
 
 Status is one of: `write` (text from project facts), `figure` (graph in the
 project), `placeholder` (cluster result), `author` (needs a decision or fact only
-the author has, e.g. name, supervisor).
+the author has, e.g. supervisor; not the author name, which was asked up front).
 
 ### 2. Typical content per chapter
 
@@ -176,13 +196,30 @@ corner cases the tests found, overlapping phases.
 cd projects/<name>
 ls                             # report/ must not exist yet
 git clone git@github.com:AgentLageos/lageos_tud_tex_template.git report
+rm -rf report/.git             # part of the main repo, not a nested clone
 touch report/.lcp_block
-grep -qx 'report/' .gitignore || echo 'report/' >> .gitignore
+grep -qx 'report/build/' .gitignore || echo 'report/build/' >> .gitignore
 ```
 
-(Adding `report/` to the project `.gitignore` and the `.lcp_block` are the only
-changes allowed outside `report/`.) Keep the template's mechanism (layout switch,
-Makefile). Inside `src/`:
+(Adding `report/build/` to the project `.gitignore` is the only change allowed
+outside `report/`. Older projects may still have a `report/` line there from the
+`rtl-module` template; tell the user instead of building into an ignored
+directory.) Keep the template's mechanism (layout switch, Makefile).
+
+Known template problems, fix them in the clone (all of them broke the build or
+the typesetting of the modexp report):
+
+- The classic-only logo shift `\setlength{\tud@dim@logox}{...}` in `main.tex`
+  breaks `make pdf-new`: wrap it in `\ifdefined\tud@dim@logox ... \fi`.
+- `tudcdreprt` (new layout) loads no babel, so hyphenation and the names
+  (Kapitel, Abbildung) are English: add `\usepackage[ngerman]{babel}` or
+  `\usepackage[english]{babel}` (the chosen language) before the other packages.
+  Check that the classic layout's language option matches too.
+- `tudscrreprt` (classic layout) sets a siunitx key that siunitx v3 rejects
+  (`series-version-mapping/bx`): use the shim in `latex-snippets.tex`.
+- No biber run in the Makefile: see below.
+
+Inside `src/`:
 
 ```
 src/main.tex             metadata, packages, \input of chapters, appendix
@@ -208,8 +245,10 @@ that it works with the template's `-output-directory`.
 
 ### 5. Placeholders
 
-Use the macros from `latex-snippets.tex`. Each placeholder names **what** to insert
-and **where it comes from**:
+Use the macros from `latex-snippets.tex`. Their labels are German (`Platzhalter`,
+`Autor`); for an English report change them to `Placeholder` and `Author note`,
+and write the placeholder texts in English. Each placeholder names **what** to
+insert and **where it comes from** (example in German):
 
 ```latex
 \clusterfig{Finales Layout nach Place \& Route}
@@ -236,4 +275,4 @@ your reply so the author can work through them on the cluster.
 Tell the user: the path of the report project, the chapter files, the requirement
 table from step 1 with each placeholder and `\authornote`, and anything in the
 project that contradicts its documentation (e.g. README says synchronous reset,
-RTL uses an asynchronous one). Leave everything uncommitted.
+RTL uses an asynchronous one). Leave everything uncommitted in the main repo.

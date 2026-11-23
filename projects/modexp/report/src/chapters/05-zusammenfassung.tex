@@ -1,0 +1,77 @@
+\chapter{Zusammenfassung und Auswertung}
+\label{ch:zusammenfassung}
+
+\section{Ergebnisse}
+
+Es wurde ein Rechenwerk für die modulare Exponentiation $r = b^e \bmod n$ mit
+\num{32}-Bit-Operanden entworfen, als Datenpfad mit FSM und Steuerlogik in Verilog
+beschrieben, verifiziert und für die AMS-c35-Technologie synthetisiert und
+platziert. Tabelle~\ref{tab:anforderungen} stellt die Ergebnisse den Vorgaben
+gegenüber.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Vorgaben und Ergebnisse}
+  \label{tab:anforderungen}
+  \small
+  \begin{tabularx}{\textwidth}{lX}
+    \toprule
+    Vorgabe & Ergebnis \\
+    \midrule
+    Datenpfad mit FSM und Steuerlogik & Datenpfad aus Baublöcken, Steuerwerk aus \sig{modexp\_state\_handler} und \sig{modexp\_control\_decoder} (Abschnitte~\ref{sec:datenpfad}, \ref{sec:fsm-verilog}) \\
+    mindestens 16 Zustände & 21 Zustände, binär kodiert (Tabelle~\ref{tab:kodierung}) \\
+    mindestens 1 Verzweigung & 7 verzweigende Zustände, darunter eine Dreifachverzweigung (\sig{S\_EXP\_SCAN}) und datenabhängige Rücksprünge über \sig{mode} (Abschnitt~\ref{sec:fsm}) \\
+    Korrektheit & 6/6 Tests mit Verilator (1653 Prüfungen) und ncverilog bestanden; Netzlisten: \clusterval{PASS/FAIL}{\texttt{make -C sim regress\_gate} und \texttt{regress\_lay}} \\
+    Konsistente Benennung & Zustands-, Signal- und Instanznamen in DFG, RT-Folgen, Zustandsgraph, Tabellen und Verilog identisch \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Bewertung gegenüber dem Entwurfsziel}
+
+Das Entwurfsziel \emph{geringe Fläche} prägt die gesamte Architektur:
+
+\begin{itemize}
+  \item Ein einziger \num{34}-Bit-Addierer/Subtrahierer erledigt alle
+        Rechenoperationen, einschließlich Vergleich (Vorzeichenbit) und Vorreduktion
+        (kein Dividierer).
+  \item Quadrieren, Multiplizieren und Vorreduktion teilen sich einen
+        Multiplizierer; das \sig{mode}-Register spart sechs Zustände.
+  \item Die Ladekette \sig{din} $\to$ \sig{Y} $\to$ \sig{E} $\to$ \sig{N} kommt ohne
+        Lademultiplexer für \sig{N} aus, die serielle Schnittstelle braucht nur
+        \num{22} Signalanschlüsse.
+  \item Mit \num{211} Registerbits liegt der Speicherbedarf nahe am Minimum für drei
+        Operanden, zwei Zwischenwerte und den Akkumulator.
+\end{itemize}
+
+Die synthetisierte Fläche von
+\clusterval{Gesamtfläche in \si{\micro\metre\squared}}
+  {wie in Abschnitt~\ref{sec:synthese}, \texttt{syn/reports/modexp.mapped.area.rpt}}
+bestätigt das. Der Preis ist die Latenz: im Mittel \num{2981} Takte, also bei
+\SI{20}{\nano\second} etwa \SI{60}{\micro\second} pro Exponentiation.
+\authornote{Flächenanteil Flipflops gegenüber kombinatorischer Logik nach den Synthese-Ergebnissen bewerten}
+
+\section{Grenzen und mögliche Verbesserungen}
+
+\begin{itemize}
+  \item \textbf{Latenz.} Ein Radix-4-Multiplizierer (zwei Bits von $y$ pro Schritt)
+        oder die Rechts-nach-links-Variante mit zwei Multiplizierern würde die
+        Latenz etwa halbieren, kostet aber zusätzliche Addierer bzw.\ einen zweiten
+        Datenpfad (Abschnitt~\ref{sec:scheduling}).
+  \item \textbf{Überlappung.} Die MSB-Suche könnte parallel zur Vorreduktion laufen
+        (ASAP) und bis zu \num{32} Takte sparen; der Gewinn von etwa
+        \SI{1}{\percent} rechtfertigt den zweiten Steuerfaden nicht.
+  \item \textbf{Taktperiode.} Bei positivem Slack ließe sich die Taktperiode
+        verkürzen, ohne die Architektur zu ändern; das verkürzt die Rechenzeit
+        proportional, kann aber einen größeren Addierer erzwingen.
+        \authornote{anhand des Slacks aus der Synthese konkretisieren}
+  \item \textbf{Operandenbreite.} Für kryptografische Anwendungen sind Operanden
+        mit \num{1024} Bit und mehr üblich. Die Struktur skaliert mit
+        \sig{WIDTH}, die Latenz wächst aber quadratisch mit der Breite und die
+        Übertragskette des Addierers linear; dort wäre ein Wechsel zu
+        Montgomery-Multiplikation oder einem Carry-Save-Akkumulator sinnvoll.
+  \item \textbf{Seitenkanäle.} Die Latenz hängt von den Daten ab (Anzahl gesetzter
+        Bits in Exponent und Zwischenergebnissen). Für den Einsatz mit geheimen
+        Exponenten wäre ein Ablauf mit konstanter Zeit nötig; das war nicht Teil der
+        Aufgabe.
+\end{itemize}

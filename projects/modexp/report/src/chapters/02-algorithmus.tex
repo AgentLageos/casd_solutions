@@ -1,0 +1,307 @@
+\chapter{Algorithmus}
+\label{ch:algorithmus}
+
+\section{Beschreibung des Algorithmus}
+\label{sec:algo}
+
+\subsection{Square-and-Multiply von links nach rechts}
+
+Der Exponent $e = (e_k \dots e_0)_2$ mit höchstem gesetztem Bit $e_k = 1$ wird vom
+höchstwertigen zum niedrigstwertigen Bit abgearbeitet~\cite[Alg.~14.79]{menezes1996},
+\cite[Abschn.~4.6.3]{knuth1997}:
+
+\begin{lstlisting}[language=Python, numbers=none, caption={Square-and-Multiply von links nach rechts}, label={lst:sqm}]
+R = b mod n
+for i = k-1 .. 0:
+    R = R*R mod n          # Quadrieren
+    if e[i]: R = R*b mod n # Multiplizieren
+\end{lstlisting}
+
+Für jedes Exponentenbit unterhalb von $e_k$ fällt eine Quadrierung an, für jedes
+gesetzte Bit zusätzlich eine Multiplikation. Bei einem \num{32}-Bit-Exponenten sind
+das höchstens \num{31} Quadrierungen und \num{31} Multiplikationen.
+
+\subsection{Modulare Multiplikation nach Blakley}
+
+Jede modulare Multiplikation $P = x \cdot y \bmod n$ wird mit dem verschränkten
+Schiebe-Addier-Verfahren nach Blakley~\cite{blakley1983} berechnet. Für $x < n$
+werden die Bits von $y$ beginnend beim MSB verarbeitet:
+
+\begin{lstlisting}[language=Python, numbers=none, caption={Modulare Multiplikation nach Blakley}, label={lst:blakley}]
+P = 0
+for i = WIDTH-1 .. 0:
+    P = 2P;     if P >= n: P = P - n
+    if y[i]: P = P + x;  if P >= n: P = P - n
+\end{lstlisting}
+
+Nach jeder bedingten Subtraktion gilt $P < n$. Das volle Produkt mit $2 \cdot 32$
+Bit und ein Dividierer werden nicht benötigt; jeder Schritt besteht nur aus
+Addition, Subtraktion und Vergleich. Alternativen wurden beim Projektstart
+verworfen: die Montgomery-Multiplikation~\cite{montgomery1985} wegen der Hin- und
+Rücktransformation und weil sie ein ungerades $n$ voraussetzt, ein voller
+Multiplizierer mit Dividierer wegen seiner Fläche.
+
+\subsection{Vorreduktion ohne Dividierer}
+
+Das Verfahren in Listing~\ref{lst:sqm} beginnt mit $b \bmod n$. Die Vorreduktion
+wird als $\mathrm{modmul}(1, b)$ auf demselben Multiplizierer berechnet: Die Bits
+von $b$ werden nacheinander eingeschoben, und für jedes gesetzte Bit wird $1$
+addiert. Das entspricht genau der Restrekursion der wiederherstellenden Division.
+Damit ist auch $b \ge n$ als Eingabe zulässig, ohne dass ein eigener Dividierer
+nötig wird.
+
+\section{Definition des Entwurfsziels}
+\label{sec:ziel}
+
+Das Entwurfsziel ist \emph{geringe Fläche}. Zur Wahl standen außerdem hohe
+Geschwindigkeit (parallele Einheiten für Quadrieren und Multiplizieren) und ein
+ausgewogener Entwurf (Radix-4-Multiplizierer). Das Ziel bestimmt alle folgenden
+Entscheidungen:
+
+\begin{itemize}
+  \item \textbf{Ein modularer Multiplizierer} für Quadrieren, Multiplizieren und
+        Vorreduktion, kein Dividierer.
+  \item \textbf{Ein Addierer/Subtrahierer} mit $\mathit{WIDTH}+2 = 34$ Bit für alle
+        Operationen $2P - n$, $P + x$ und $P - n$. Der Vergleich $P \ge n$ ist das
+        Vorzeichenbit von $P - n$; ein eigener Komparator entfällt.
+  \item \textbf{Bitseriell} in $y$ (Radix 2): Der Automat verteilt die drei
+        Teiloperationen eines Schritts auf getrennte Takte.
+  \item \textbf{8-Bit-serielle Ein-/Ausgabe} statt $3 \times 32$ Eingangs- und
+        \num{32} Ausgangsanschlüssen.
+  \item \textbf{Binäre Zustandskodierung} mit \num{5} Flipflops statt \num{21} bei
+        One-Hot-Kodierung.
+\end{itemize}
+
+Die Operandenbreite ist als Verilog-Parameter \sig{WIDTH} ausgeführt. Die Struktur
+der Schaltung ändert sich mit der Breite nicht (nur Register- und Zählerbreiten),
+daher gibt es keinen Generator. Alle Angaben dieser Arbeit beziehen sich auf die
+synthetisierte Standardinstanz $\mathit{WIDTH} = 32$.
+
+\section{Referenzimplementierung in Software}
+\label{sec:ref}
+
+Die Referenz ist das Python-Modell \texttt{python/modexp\_ref.py}
+(Listing~\ref{lst:ref} im Anhang). Es enthält drei Funktionen:
+
+\begin{description}
+  \item[\texttt{modexp\_ideal}] die Spezifikation mit Pythons \texttt{pow(b, e, n)}
+        und der Fehlerbehandlung für $n < 2$;
+  \item[\texttt{modexp\_bit}] das bitgenaue Modell der Hardware: dieselben
+        Operationen in derselben Reihenfolge wie im Datenpfad, einschließlich der
+        Vorreduktion über $\mathrm{modmul}(1,b)$ und des Vergleichs über das
+        Vorzeichenbit einer \num{34}-Bit-Subtraktion (\texttt{cond\_sub}); jeder
+        Zwischenwert wird gegen seine Registerbreite geprüft;
+  \item[\texttt{modexp\_cycles}] die exakte Latenz des Automaten in Takten. Sie
+        bildet die Zustandsfolge aus Abschnitt~\ref{sec:fsm} nach.
+\end{description}
+
+Ein Lauf des Modells (\texttt{python3 python/modexp\_ref.py}) prüft \num{11}
+Beispiele, darunter das Lehrbuchbeispiel $4^{13} \bmod 497 = 445$, und
+\num{2000} Zufallsvektoren. Bitgenaues und ideales Modell stimmen in allen Fällen
+überein (\num{0} Abweichungen).
+
+Die Testvektoren für die Hardware erzeugt \texttt{python/gen\_vectors.py}
+(Listing~\ref{lst:genvec}) mit festem Startwert des Zufallsgenerators. Für jeden
+Vektor schreibt es die Operanden, das erwartete Ergebnis mit Fehlerflag aus
+\texttt{modexp\_bit} (gegen \texttt{modexp\_ideal} gegengeprüft) und die erwartete
+Latenz aus \texttt{modexp\_cycles} in Hex-Dateien, die die Testbenches mit
+\texttt{\$readmemh} lesen. So prüft jede Operation in der Simulation neben dem
+Ergebnis auch die genaue Taktanzahl des Automaten.
+
+\section{Schnittstelle und Speicherbelegung für Ein- und Ausgabe}
+\label{sec:schnittstelle}
+
+Tabelle~\ref{tab:ports} zeigt die Anschlüsse. Die Operanden werden über einen
+\num{8}-Bit-Bus byteweise geladen, das Ergebnis byteweise ausgegeben.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Anschlüsse von \sig{modexp}}
+  \label{tab:ports}
+  \begin{tabularx}{\textwidth}{llcX}
+    \toprule
+    Anschluss & Richtung & Breite & Bedeutung \\
+    \midrule
+    \sig{clk}        & ein & 1 & Takt, steigende Flanke \\
+    \sig{rst}        & ein & 1 & asynchroner Reset, low-aktiv \\
+    \sig{start}      & ein & 1 & startet eine Operation; nur in \sig{S\_IDLE} ausgewertet \\
+    \sig{din}        & ein & 8 & Eingangsbyte, in den 12 Takten nach \sig{start} übernommen \\
+    \sig{dout}       & aus & 8 & Ergebnisbyte, gültig bei \sig{dout\_valid} = 1 \\
+    \sig{dout\_valid} & aus & 1 & 1 in den 4 Ausgabetakten (\sig{S\_OUT}) \\
+    \sig{done}       & aus & 1 & 1 für einen Takt (\sig{S\_DONE}) nach dem letzten Ergebnisbyte \\
+    \sig{error}      & aus & 1 & $n < 2$; gültig ab dem ersten \sig{dout\_valid}-Takt bis zur nächsten Operation \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Protokoll.} Der Host setzt \sig{start} für einen Takt, während sich die
+Schaltung in \sig{S\_IDLE} befindet (Takt~0). In den Takten 1 bis 12 legt er $n$,
+$e$ und $b$ an, jeweils mit dem höchstwertigen Byte zuerst. Nach der Berechnung
+erscheint das Ergebnis in den Takten $L-4$ bis $L-1$ an \sig{dout}, ebenfalls
+MSB-Byte zuerst, in Takt $L$ ist \sig{done} gesetzt (Tabelle~\ref{tab:protokoll}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Zeitlicher Ablauf einer Operation mit Latenz $L$}
+  \label{tab:protokoll}
+  \begin{tabular}{lcccccc}
+    \toprule
+    Takt & 0 & 1--4 & 5--8 & 9--12 & $L-4$ \dots $L-1$ & $L$ \\
+    \midrule
+    \sig{start}      & 1 & 0 & 0 & 0 & 0 & 0 \\
+    \sig{din}        & -- & $n_3 \dots n_0$ & $e_3 \dots e_0$ & $b_3 \dots b_0$ & -- & -- \\
+    \sig{dout}       & & & & & $r_3 \dots r_0$ & \\
+    \sig{dout\_valid} & 0 & 0 & 0 & 0 & 1 & 0 \\
+    \sig{done}       & 0 & 0 & 0 & 0 & 0 & 1 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Speicherbelegung.} Alle Daten liegen in Flipflop-Registern
+(Tabelle~\ref{tab:register}); einen Speicherbaustein gibt es nicht. Beim Laden
+bilden \sig{N}, \sig{E} und \sig{Y} eine \num{96}-Bit-Schiebekette
+(\sig{din} $\to$ \sig{Y} $\to$ \sig{E} $\to$ \sig{N}), die pro Takt um \num{8} Bit
+schiebt. Nach \num{12} Bytes steht $n$ in \sig{N}, $e$ in \sig{E} und $b$ in
+\sig{Y}, also genau dort, wo die Berechnung sie braucht. \sig{N} benötigt dadurch
+keinen Lademultiplexer. Bei der Ausgabe wird \sig{R} um \num{8} Bit nach links
+geschoben, \sig{dout} ist fest mit \sig{R[31:24]} verbunden.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Register und ihre Belegung (Quelle: \texttt{doc/design.md}, \texttt{source/rtl/modexp.v})}
+  \label{tab:register}
+  \begin{tabularx}{\textwidth}{lrX}
+    \toprule
+    Register & Bit & Inhalt \\
+    \midrule
+    \sig{N}    & 32 & Modul $n$ \\
+    \sig{E}    & 32 & Exponent, linksgeschoben; \sig{E[31]} ist das aktuelle Exponentenbit \\
+    \sig{Y}    & 32 & $b$ nach dem Laden; danach Multiplikator $y$ der laufenden modularen Multiplikation, linksgeschoben, \sig{Y[31]} ist das aktuelle Bit \\
+    \sig{B}    & 32 & $b' = b \bmod n$ \\
+    \sig{R}    & 32 & laufendes Ergebnis; bei der Ausgabe um 8 Bit linksgeschoben \\
+    \sig{P}    & 33 & Akkumulator der modularen Multiplikation \\
+    \sig{step} & 5  & Bitzähler der Multiplikation, Bytezähler bei Laden und Ausgabe \\
+    \sig{exp}  & 5  & Positionszähler im Exponenten (Bitposition $= 31 - \sig{exp}$) \\
+    \sig{err}  & 1  & Fehlerflag \\
+    \sig{state}, \sig{mode} & 5 + 2 & Zustand des Automaten, Rücksprungziel des Multiplizierers \\
+    \midrule
+    \textbf{Summe} & \textbf{211} & \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Latenz.} Eine modulare Multiplikation mit Multiplikator $y$ benötigt
+$C(y) = 32 + 2 \cdot \mathrm{popcount}(y)$ Takte (ein Takt pro Bit, zwei weitere
+pro gesetztem Bit, siehe Abschnitt~\ref{sec:scheduling}). Die Gesamtlatenz $L$ vom
+\sig{start}-Takt bis zum \sig{done}-Takt ergibt sich für $e \neq 0$ mit
+MSB-Position $k$ zu
+\begin{equation}
+  L = 13 + \bigl[2 + C(b)\bigr] + (32 - k) + 1
+      + \sum_{i<k} \Bigl( \bigl[2 + C(R)\bigr] + e_i \bigl[2 + C(R^2)\bigr] + 1 \Bigr) + 5 .
+  \label{eq:latenz}
+\end{equation}
+Die Summanden sind: Laden und Prüfung (13), Vorreduktion, Suche des MSB, Laden
+von $R$, je Exponentenbit Quadrierung, gegebenenfalls Multiplikation und
+Fortschalten, schließlich Ausgabe und \sig{done} (5). Tabelle~\ref{tab:latenz}
+fasst typische Werte zusammen, die das Referenzmodell (\texttt{modexp\_cycles})
+liefert.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Latenz in Takten (Quelle: \texttt{modexp\_cycles} in \texttt{python/modexp\_ref.py})}
+  \label{tab:latenz}
+  \begin{tabularx}{\textwidth}{Xr}
+    \toprule
+    Fall & $L$ (Takte) \\
+    \midrule
+    $n < 2$ (Fehler) & 19 \\
+    $e = 0$ & $85 + 2 \cdot \mathrm{popcount}(b)$ \\
+    $4^{13} \bmod 497$ & 281 \\
+    2000 Zufallsvektoren (32 Bit) & min.~2039, Mittel 2981, max.~3713 \\
+    $b = n-1$, $e = n = 2^{32}-1$ & 4239 \\
+    obere Schranke (alle Operanden in jedem Schritt Einsen, nicht erreichbar) & 6318 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Bei der Taktperiode von \SI{20}{\nano\second} (Abschnitt~\ref{sec:synthese})
+dauert eine Exponentiation mit Zufallsoperanden im Mittel etwa
+\SI{60}{\micro\second}.
+
+\section{Verwendetes Zahlenformat}
+\label{sec:zahlenformat}
+
+Alle Operanden und das Ergebnis sind \emph{vorzeichenlose ganze Zahlen} mit
+\num{32} Bit. Es gibt keine Nachkommastellen und keine Rundung.
+Tabelle~\ref{tab:wertebereich} zeigt die Wertebereiche aller Größen und die
+dafür nötige Bitbreite.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Wertebereiche und Bitbreiten}
+  \label{tab:wertebereich}
+  \begin{tabular}{llrl}
+    \toprule
+    Größe & Bereich & Bit & Register \\
+    \midrule
+    $n$ & $2 \dots 2^{32}-1$ ($0, 1$ $\to$ Fehler) & 32 & \sig{N} \\
+    $e$ & $0 \dots 2^{32}-1$ & 32 & \sig{E} \\
+    $b$ & $0 \dots 2^{32}-1$ ($\ge n$ zulässig) & 32 & \sig{Y}, dann reduziert in \sig{B} \\
+    $b' = b \bmod n$ & $0 \dots n-1$ & 32 & \sig{B} \\
+    $R$ & $0 \dots n-1$ & 32 & \sig{R} \\
+    $P$ nach bedingter Subtraktion & $0 \dots n-1$ & 32 & \sig{P} \\
+    $2P$, $P + x$ (vor bed.\ Subtraktion) & $0 \dots 2n-2$ & \textbf{33} & \sig{P} (33 Bit) \\
+    $2P - n$, $P + x - n$ & $-n \dots n-2$ & \textbf{34} & Addiererausgang \sig{s} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Wertebereichs- und Genauigkeitsbetrachtungen}
+\label{sec:genauigkeit}
+
+\paragraph{Genauigkeit.} Die Arithmetik ist ganzzahlig und exakt, der absolute
+Fehler ist \num{0}. Der Lauf des Referenzmodells mit \num{2000} Zufallsvektoren
+ergab \num{0} Abweichungen gegenüber \texttt{pow(b, e, n)}.
+
+\paragraph{Überlauf.} Ein Überlauf ist konstruktionsbedingt ausgeschlossen. Vor
+jeder Verdopplung gilt $P < n$, also $2P < 2n < 2^{33}$. Ebenso gilt $P + x < 2n$,
+weil $P, x < n$. Beide Werte passen in \num{33} Bit. Das Modell prüft diese Schranke
+bei jedem Schritt mit einer Assertion. Der größte im Zufallslauf beobachtete
+Zwischenwert vor einer bedingten Subtraktion war \texttt{0x1fff70650}, also
+\num{33} Bit: Die Schranke wird ausgeschöpft, \sig{P} kann nicht schmaler sein.
+
+\paragraph{Vorzeichenbit als Vergleich.} Die Subtraktion $A - n$ wird in \num{34}
+Bit gerechnet. Bit~33 des Ergebnisses ist genau dann 1, wenn die Differenz negativ
+ist, also $A < n$; dann wird der alte Wert $A$ behalten, sonst die Differenz
+übernommen. Im Additionstakt \sig{S\_MM\_ADD} ist die Summe kleiner als $2^{33}$,
+Bit~33 ist also 0, und derselbe vorzeichengesteuerte Multiplexer reicht die Summe
+unverändert durch. Dadurch braucht der Datenpfad keinen zusätzlichen Pfad für die
+Addition (Abschnitt~\ref{sec:datenpfad}).
+
+\section{Abbruch- und Fehlerkriterien}
+\label{sec:fehler}
+
+Tabelle~\ref{tab:fehler} fasst das Verhalten in Sonder- und Fehlerfällen zusammen.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Abbruch- und Fehlerkriterien}
+  \label{tab:fehler}
+  \begin{tabularx}{\textwidth}{lX}
+    \toprule
+    Situation & Verhalten \\
+    \midrule
+    $n = 0$ oder $n = 1$ & \sig{S\_CHECK} $\to$ \sig{S\_ERROR}: \sig{err} = 1, \sig{R} = 0, die vier Ausgabebytes sind 0, danach \sig{done}. Es wird nichts berechnet (Latenz 19 Takte). \\
+    $b \ge n$ & zulässig, wird in \sig{S\_RED\_*} auf $b \bmod n$ reduziert \\
+    $e = 0$ & $r = 1$ (\sig{S\_RES\_ONE}); korrekt, weil $n \ge 2$ \\
+    \sig{start} während einer Operation & wird ignoriert; \sig{start} wird nur in \sig{S\_IDLE} ausgewertet \\
+    \sig{rst} = 0 zu beliebiger Zeit & asynchroner Rücksprung nach \sig{S\_IDLE}, alle Register 0, alle Ausgänge 0 \\
+    \sig{din} außerhalb der 12 Ladetakte & wird ignoriert \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Ein Abbruch einer laufenden Berechnung ist nur über den Reset möglich. Die
+Berechnung selbst terminiert immer: Alle Schleifen des Automaten sind durch die
+Zähler \sig{step} und \sig{exp} begrenzt, die Latenz liegt unter der Schranke von
+\num{6318} Takten aus Tabelle~\ref{tab:latenz}.

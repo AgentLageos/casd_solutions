@@ -6,6 +6,10 @@
 \usepackage{xcolor}
 \usepackage{listings}
 \usepackage{siunitx}
+% tudscrreprt (classic layout) sets a key siunitx v3 does not know; ignore it
+\ExplSyntaxOn
+\keys_define:nn { siunitx / series-version-mapping } { unknown .code:n = { } }
+\ExplSyntaxOff
 \usepackage{csquotes}
 \usepackage{tcolorbox}
 

@@ -30,7 +30,7 @@ sim/             ncverilog run dir (Makefile, rtl.f, gate.f, lay.f), genout/
 sim/verilator/   local verilator flow (not sent to the cluster)
 syn/             Design Compiler run dir
 lay/             Innovus run dir
-doc/             design.md, log.md, dfg/, fsm/ (not sent to the cluster)
+doc/             design.md, log.md, dfg/, rts/, fsm/ (not sent to the cluster)
 ```
 
 ## Verification

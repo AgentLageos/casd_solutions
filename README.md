@@ -1,8 +1,8 @@
 # CASD solutions
 
-Digital circuit designs for the Schaltkreis- und Systementwurf course: each design is
+Digital circuit designs for a certain university course: each design is
 a datapath with FSM and control logic in Verilog, verified by simulation, then
-synthesized and placed & routed for the AMS c35 (0.35 µm) standard-cell library.
+synthesized and placed & routed for a certain 0.35 µm standard-cell library.
 
 The designs are created with Claude Code skills in this repo. A skill sets up a
 new project in `projects/`, walks through the design in phases and writes the flow
@@ -39,7 +39,7 @@ each phase it stops and waits for your OK.
 |---|---|---|
 | 0 Intake | Asks what the project should be called first (the name is also the top module name). Checks if verilator is installed (and asks whether to install it). Asks for the design goal (area/speed), the implementation, the number format, parameterization and whether a generator is worth it, and the interface. Then sets up the project from the templates and adds it to the [Projects](#projects) list. | `README.md` with decisions and status |
 | 1 Reference | Python reference model: an ideal model plus a bit-accurate model of the number format, with examples and an error statistic. **You verify these results** before anything else is built on them. | `python/<top>_ref.py`, `python/gen_vectors.py` |
-| 2 Architecture | DFG, scheduling variants (ASAP/ALAP/...), datapath from building blocks, RT sequences, FSM with ≥ 16 states and ≥ 1 branch, state encoding | `doc/design.md`, `doc/dfg/`, `doc/fsm/` |
+| 2 Architecture | DFG, scheduling variants (ASAP/ALAP/...), datapath from building blocks, RT sequences (table and graph), FSM with ≥ 16 states and ≥ 1 branch, state encoding | `doc/design.md`, `doc/dfg/`, `doc/rts/`, `doc/fsm/` |
 | 3 RTL | Modular Verilog. The top only instantiates and wires, the FSM is its own state handler module, so the synthesized netlist reads as a schematic in Virtuoso | `source/rtl/`, `sim/rtl.f` |
 | 4 Tests | Self-checking testbenches covering every state, branch, corner value and protocol case, plus random vectors from the reference model | `source/tb/`, test plan in the README |
 | 5 Local simulation | Lint, all tests and coverage with verilator, bugs are fixed until everything passes | `sim/verilator/` |

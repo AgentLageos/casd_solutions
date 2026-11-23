@@ -1,0 +1,41 @@
+\chapter{Einleitung}
+\label{ch:einleitung}
+
+Die modulare Exponentiation $r = b^e \bmod n$ ist die zentrale Operation
+asymmetrischer Kryptoverfahren wie RSA~\cite{rsa1978}. Sie besteht aus vielen
+modularen Multiplikationen großer Zahlen und eignet sich gut für einen
+Hardwareentwurf: Die Operationen sind einfach (Addition, Subtraktion, Vergleich),
+wiederholen sich aber sehr oft und müssen von einer Ablaufsteuerung mit
+datenabhängigen Verzweigungen geplant werden.
+
+\section{Aufgabenstellung}
+
+Ziel dieser Arbeit ist ein digitales Rechenwerk \sig{modexp}, das für vorzeichenlose
+\num{32}-Bit-Zahlen $b$, $e$ und $n$ das Ergebnis $r = b^e \bmod n$ berechnet. Es
+ist entsprechend der Lehrveranstaltung als Datenpfad mit endlichem Automaten (FSM)
+und Steuerlogik in Verilog beschrieben, simuliert, mit Design Compiler synthetisiert
+und mit Innovus platziert und verdrahtet. Der Automat muss mindestens \num{16}
+Zustände und mindestens eine Verzweigung haben.
+\authornote{Name der Lehrveranstaltung und Semester ergänzen}
+
+\section{Entwurfsziel}
+
+Als Entwurfsziel wurde eine \emph{geringe Fläche} gewählt. Daraus folgen alle
+Architekturentscheidungen: Ein einziger modularer Multiplizierer wird für
+Quadrieren, Multiplizieren und die Vorreduktion von $b$ wiederverwendet; er
+arbeitet bitseriell mit nur einem Addierer/Subtrahierer; Ein- und Ausgabe laufen
+über einen \num{8}-Bit-Bus statt über $3 \times 32$ Eingangs- und \num{32}
+Ausgangsanschlüsse. Der Preis ist die Latenz von etwa \num{2000} bis \num{4200}
+Takten pro Exponentiation.
+
+\section{Aufbau der Arbeit}
+
+Kapitel~\ref{ch:algorithmus} beschreibt den Algorithmus, das Referenzmodell in
+Python, das Zahlenformat mit Wertebereichs- und Genauigkeitsbetrachtung, die
+Schnittstelle mit Speicherbelegung sowie die Abbruch- und Fehlerkriterien.
+Kapitel~\ref{ch:theorie} leitet aus den Datenflussgraphen und dem Vergleich
+mehrerer Schedulingvarianten den Datenpfad, die Register-Transfer-Folgen und den
+Automaten ab. Kapitel~\ref{ch:implementierung} zeigt die Verilog-Beschreibung, die
+Verifikation sowie Schaltungs- und Layoutsynthese. Kapitel~\ref{ch:zusammenfassung}
+fasst die Ergebnisse zusammen und bewertet sie gegenüber dem Entwurfsziel. Der
+Anhang enthält den Quelltext.

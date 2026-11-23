@@ -32,5 +32,5 @@ lay/results/
 lay/timingReports/
 lay/*.log*
 lay/*.cmd*
-# own git repo, created by the circuit-design-report skill
-report/
+# LaTeX build output of the report (circuit-design-report skill), rebuilt by make
+report/build/

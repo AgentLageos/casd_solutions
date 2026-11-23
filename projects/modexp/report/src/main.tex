@@ -1,0 +1,175 @@
+% ==============================================================================
+% HAUPTDOKUMENT (src/main.tex)
+% Das Layout wird vom Makefile über active_layout.tex gesteuert.
+% ==============================================================================
+\input{active_layout.tex}
+
+% ------------------------------------------------------------------------------
+% PACKAGES
+% ------------------------------------------------------------------------------
+% Sprache (tudcdreprt lädt babel nicht selbst)
+\usepackage[ngerman]{babel}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, calc, fit}
+\usepackage[backend=biber, style=numeric, sorting=none]{biblatex}
+\addbibresource{literature.bib}
+
+% ------------------------------------------------------------------------------
+% Ergänzungen für Schaltungsentwurfs-Belege (circuit-design-report)
+% ------------------------------------------------------------------------------
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{siunitx}
+\sisetup{locale=DE}
+% tudscr (klassisches Layout) setzt einen siunitx-Schlüssel, den siunitx v3 nicht kennt
+\ExplSyntaxOn
+\keys_define:nn { siunitx / series-version-mapping } { unknown .code:n = { } }
+\ExplSyntaxOff
+\usepackage{csquotes}
+\usepackage{tcolorbox}
+
+% Verilog / SystemVerilog-Listings für den Anhang
+\lstdefinelanguage{SystemVerilog}[]{Verilog}{
+  morekeywords={logic, always_ff, always_comb, always_latch, localparam,
+                typedef, enum, struct, packed, interface, modport, int, bit,
+                unique, priority, import, package, endpackage, assert, property,
+                string, automatic, task, endtask, function, endfunction}
+}
+\lstset{
+  language=SystemVerilog,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black},
+  stringstyle=\color{red!60!black},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  stepnumber=1,
+  tabsize=4,
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  rulecolor=\color{gray!50},
+  showstringspaces=false,
+  inputencoding=utf8,
+  extendedchars=true
+}
+% \codefile{<Pfad in src/code>}{<Beschriftung>}{<Label>}
+\newcommand{\codefile}[3]{%
+  \lstinputlisting[caption={#2}, label={#3}]{#1}%
+}
+% Python- und Tcl-Dateien mit eigener Sprache
+\newcommand{\codefilelang}[4]{%
+  \lstinputlisting[language=#1, caption={#3}, label={#4}]{#2}%
+}
+
+% Platzhalter für Ergebnisse, die nur auf dem EDA-Cluster entstehen
+\newcounter{clusteritem}
+
+% \clusterval{<was>}{<Quelle: make-Target / Report-Datei / Tool>}
+\newcommand{\clusterval}[2]{%
+  \stepcounter{clusteritem}%
+  \textcolor{orange!80!black}{\textbf{[#1]}}%
+  \footnote{\textcolor{orange!80!black}{Platzhalter \theclusteritem: #2}}%
+}
+
+% \clusterfig{<Beschriftung>}{<was aufzunehmen ist und wie>}{<Label>}
+\newcommand{\clusterfig}[3]{%
+  \begin{figure}[htbp]
+    \centering
+    \stepcounter{clusteritem}%
+    \begin{tcolorbox}[colback=orange!5, colframe=orange!80!black,
+                      width=0.9\textwidth, halign=center, valign=center,
+                      height=5cm, title={Platzhalter \theclusteritem\ (Cluster)}]
+      #2
+    \end{tcolorbox}
+    \caption{#1}
+    \label{#3}
+  \end{figure}%
+}
+
+% \authornote{<Entscheidung oder Fakt, den nur der Autor bestätigen kann>}
+\newcommand{\authornote}[1]{%
+  \textcolor{red!70!black}{\textbf{[Autor: #1]}}%
+}
+
+% Namen aus dem Verilog-Code (Zustände, Signale, Instanzen); Umbruch nach \_ erlaubt
+\newcommand{\sigbreak}{\textunderscore\penalty50\hskip0pt\relax}
+\newcommand{\sig}[1]{\begingroup\let\_\sigbreak\texttt{#1}\endgroup}
+% lange Bezeichner und Pfade in Monospace: etwas mehr Wortabstand statt Überlauf
+\setlength{\emergencystretch}{3em}
+
+\usepackage{hyperref}
+
+% ------------------------------------------------------------------------------
+% BEFEHLS-KOMPATIBILITÄT (Für reibungslosen Wechsel zwischen CD 2023+ und tudscr)
+% ------------------------------------------------------------------------------
+\providecommand{\faculty}[1]{}
+\providecommand{\institute}[1]{}
+\providecommand{\chair}[1]{}
+\providecommand{\supervisor}[1]{}
+\providecommand{\subtitle}[1]{}
+
+% ------------------------------------------------------------------------------
+% METADATEN DER ARBEIT
+% ------------------------------------------------------------------------------
+\title{Modulare Exponentiation in Hardware}
+\subtitle{Entwurf eines flächenoptimierten Rechenwerks $r = b^e \bmod n$ als Datenpfad mit FSM}
+\author{[Autor: Name eintragen]}
+\date{\today}
+
+% Autor: Fakultät, Institut, Professur und Betreuer eintragen
+\faculty{Fakultät [Autor: eintragen]}
+\institute{Institut [Autor: eintragen]}
+\chair{Professur [Autor: eintragen]}
+\supervisor{[Autor: Betreuer eintragen]}
+
+% ------------------------------------------------------------------------------
+% INHALT
+% ------------------------------------------------------------------------------
+\begin{document}
+
+
+% ONLY WORKS WITH CLASSIC TEMPLATE ---
+\makeatletter
+\ifdefined\tud@dim@logox
+\setlength{\tud@dim@logox}{\dimexpr 1in + \hoffset + \evensidemargin\relax}   % controls horizontal logo shift
+\fi
+%\setlength{\tud@dim@logoy}{10mm}   % controls vertical logo position
+\makeatother
+%-----
+
+\maketitle
+
+\begin{abstract}
+Dieser Beleg beschreibt den Entwurf eines digitalen Rechenwerks für die modulare
+Exponentiation $r = b^e \bmod n$ mit vorzeichenlosen \num{32}-Bit-Operanden. Das
+Entwurfsziel ist eine geringe Fläche. Die Exponentiation folgt dem
+Square-and-Multiply-Verfahren von links nach rechts, jede modulare Multiplikation
+wird bitseriell nach Blakley mit einem einzigen \num{34}-Bit-Addierer/Subtrahierer
+berechnet. Quadrieren, Multiplizieren und die Vorreduktion $b \bmod n$ teilen sich
+dieses Rechenwerk, gesteuert von einem Automaten mit \num{21} Zuständen. Die Arbeit
+behandelt Referenzmodell, Datenflussgraph und Scheduling, Datenpfad,
+Register-Transfer-Folgen und Automat, die Verifikation mit selbstprüfenden
+Testbenches sowie Schaltungs- und Layoutsynthese.
+\end{abstract}
+
+\tableofcontents
+
+\input{chapters/01-einleitung}
+\input{chapters/02-algorithmus}
+\input{chapters/03-theorie}
+\input{chapters/04-implementierung}
+\input{chapters/05-zusammenfassung}
+
+\printbibliography[heading=bibintoc, title={Literaturverzeichnis}]
+
+\appendix
+\input{chapters/A-quelltext}
+
+\end{document}

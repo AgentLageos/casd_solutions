@@ -1,0 +1,468 @@
+\chapter{Implementierung}
+\label{ch:implementierung}
+
+\section{Entwurfsmethodik: strukturierte RTL statt Handschaltplan}
+\label{sec:methodik}
+
+Die Schaltung wurde nicht als Schaltplan von Hand gezeichnet, sondern als
+strukturierte Verilog-RTL beschrieben und synthetisiert. Ab etwa \num{100} Gattern
+ist das die übliche Vorgehensweise im Digitalentwurf: Allein der Datenpfad enthält
+über \num{200} Flipflops und einen \num{34}-Bit-Addierer, ein Handschaltplan auf
+Gatterebene wäre unübersichtlich und fehleranfällig. Die Beschreibung ist
+trotzdem strukturell gehalten: Das Top-Modul \sig{modexp} enthält ausschließlich
+Instanzen der Baublöcke aus Tabelle~\ref{tab:bausteine} und Verdrahtung, keine
+Verhaltenslogik. Jede Instanz entspricht einem Block des Datenpfads aus
+Abschnitt~\ref{sec:datenpfad}. Design Compiler behält diese Hierarchie bei
+(\texttt{compile\_ultra -no\_autoungroup}), sodass die synthetisierte Netzliste in
+Virtuoso als lesbarer, hierarchischer Schaltplan erscheint. Die Schaltpläne in
+diesem Kapitel sind also Ansichten der synthetisierten Netzliste.
+
+Die Verhaltensreferenz ist das Python-Modell aus Abschnitt~\ref{sec:ref}; eine
+getrennte Verhaltensbeschreibung in Verilog gibt es nicht. Die RTL wird direkt
+gegen das bitgenaue Modell verifiziert.
+
+\section{Schaltplan des Datenpfads}
+\label{sec:schaltplan-dp}
+
+Der Datenpfad besteht aus den \num{22} Instanzen in Tabelle~\ref{tab:instanzen}
+ohne Zustandsregister und Decoder. Abbildung~\ref{fig:modmul} zeigt den Kern, den
+modularen Multiplizierer, als Blockschaltbild. Abbildung~\ref{fig:virtuoso-dp}
+zeigt den daraus synthetisierten Schaltplan.
+
+\clusterfig{Schaltplan des Datenpfads (Virtuoso, aus der synthetisierten Netzliste)}
+  {Virtuoso: \texttt{syn/results/modexp.syn.v} importieren (Verilog In),
+   Schematic-Ansicht von \texttt{modexp}; Ausschnitt mit
+   \texttt{u\_x\_mux}, \texttt{u\_a\_mux}, \texttt{u\_b\_mux}, \texttt{u\_addsub},
+   \texttt{u\_csub\_mux}, \texttt{u\_p\_mux}, \texttt{u\_p\_register}}
+  {fig:virtuoso-dp}
+
+In Abbildung~\ref{fig:virtuoso-dp} ist dieselbe Struktur wie in
+Abbildung~\ref{fig:modmul} zu erkennen: Die Instanznamen der Netzliste sind die
+der RTL. Die Busbreiten (\num{32}, \num{33} und \num{34} Bit) entsprechen
+Tabelle~\ref{tab:wertebereich}. Die Rückführung von \sig{P} auf \sig{u\_a\_mux}
+schließt die Schleife des kritischen Pfads.
+\authornote{Nach dem Einfügen des Screenshots prüfen, ob die Beschreibung zur gewählten Ansicht passt}
+
+\section{Verhaltensbeschreibung der FSM und der Steuerlogik}
+\label{sec:fsm-verilog}
+
+Die Steuerung besteht aus zwei Modulen (Listings~\ref{lst:state} und
+\ref{lst:dec} im Anhang):
+
+\paragraph{\sig{modexp\_state\_handler}} enthält das \num{5}-Bit-Zustandsregister,
+das \num{2}-Bit-\sig{mode}-Register und die Folgezustandslogik. Die Beschreibung
+folgt dem klassischen Muster mit getrennten Prozessen:
+\begin{itemize}
+  \item ein kombinatorischer Block berechnet aus \sig{mode} das Rücksprungziel
+        \sig{mm\_done\_state} des Multiplizierers;
+  \item ein kombinatorischer Block mit einer \texttt{case}-Anweisung über den
+        Zustand berechnet \sig{next\_state} und \sig{next\_mode}. Die
+        Vorgabewerte (\sig{next\_state} = \sig{state}) vermeiden Latches und machen
+        die Selbstschleifen implizit; jede Zeile entspricht einer Zeile der
+        Spalte \enquote{Folgezustand} in Tabelle~\ref{tab:rt};
+  \item ein getakteter Block mit asynchronem, low-aktivem Reset übernimmt beide
+        Register.
+\end{itemize}
+Die Zustandscodes sind als \texttt{localparam} mit denselben Namen wie in
+Tabelle~\ref{tab:kodierung} definiert. Der \texttt{default}-Zweig führt aus den
+unbenutzten Codes \numrange{21}{31} nach \sig{S\_IDLE}.
+
+\paragraph{\sig{modexp\_control\_decoder}} bildet Zustand, \sig{mode} und die für
+die Mealy-Anteile nötigen Statussignale auf die \num{18} Steuersignale des
+Datenpfads und die Ausgänge \sig{dout\_valid} und \sig{done} ab. Am Anfang des kombinatorischen Blocks werden alle Signale auf ihren
+inaktiven Wert gesetzt, mit einer Ausnahme: \sig{step\_clr} ist standardmäßig 1,
+sodass \sig{step} in jedem nicht zählenden Zustand gelöscht wird. Jeder
+\texttt{case}-Zweig setzt dann nur die Signale, die in der Spalte \enquote{aktive
+Steuersignale} von Tabelle~\ref{tab:rt} stehen. \sig{x\_sel} ist direkt mit
+\sig{mode} verbunden.
+
+Die Zustandscodes stehen in beiden Modulen ausgeschrieben, mit einem Kommentar,
+dass sie übereinstimmen müssen. Eine gemeinsame Include-Datei wurde bewusst
+vermieden, weil die Dateiliste \texttt{sim/rtl.f} für ncverilog, Verilator und
+Design Compiler gleichermaßen aus reinen Pfaden ohne \texttt{+incdir} bestehen
+soll. Die Übereinstimmung prüft der \sig{branch\_test} indirekt, weil er die
+Zustandsübergänge mit den Codes aus Tabelle~\ref{tab:kodierung} vergleicht
+(Abschnitt~\ref{sec:verifikation}).
+
+\section{Schaltplan der Gesamtschaltung}
+\label{sec:schaltplan-gesamt}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[>=Stealth, font=\footnotesize,
+      blk/.style={draw, thick, rounded corners, align=center, minimum height=1.2cm},
+      lab/.style={font=\scriptsize\ttfamily}]
+    \node[blk, minimum width=3.2cm] (sh) at (0,2.2) {u\_state\_handler\\\scriptsize state (5), mode (2)};
+    \node[blk, minimum width=3.2cm] (dec) at (5,2.2) {u\_control\_decoder};
+    \node[blk, minimum width=8.2cm, minimum height=1.6cm] (dp) at (2.5,-0.6)
+      {Datenpfad\\\scriptsize N, E, Y, B, R, P, err, step, exp; u\_addsub, Multiplexer, Vergleicher};
+    \draw[->] (sh) -- node[lab, above] {state, mode} (dec);
+    \draw[->, blue!60!black] (dec.south) -- node[lab, right, align=left] {18 Steuersignale\\(n\_en, \dots, sub, \dots)} (dec.south |- dp.north);
+    \draw[->, red!70!black] (sh.south |- dp.north) -- node[lab, left, align=right] {n\_lt2, y\_msb, e\_msb,\\step\_last, byte\_last,\\exp\_last} (sh.south);
+    \draw[->, red!70!black] (3.9,0.2) -- node[lab, left, align=right] {byte\_last, y\_msb,\\e\_msb, exp\_last} (3.9,1.6);
+    \node[lab, anchor=east] (start) at ($(sh.west)+(-1,0.3)$) {start};
+    \draw[->] (start) -- ($(sh.west)+(0,0.3)$);
+    \node[lab, anchor=east] (clk) at ($(sh.west)+(-1,-0.3)$) {clk, rst};
+    \draw[->] (clk) -- ($(sh.west)+(0,-0.3)$);
+    \node[lab, anchor=east] (din) at ($(dp.west)+(-0.6,0)$) {din[7:0]};
+    \draw[->] (din) -- (dp.west);
+    \node[lab, anchor=west, align=left] (dout) at ($(dp.east)+(0.6,0.3)$) {dout[7:0], error};
+    \draw[->] ($(dp.east)+(0,0.3)$) -- (dout);
+    \node[lab, anchor=west] (dv) at ($(dec.east)+(0.6,0)$) {dout\_valid, done};
+    \draw[->] (dec.east) -- (dv);
+  \end{tikzpicture}
+  \caption{Gesamtschaltung \sig{modexp}: Steuerwerk (Zustandsregister mit
+           Folgezustandslogik und Decoder) und Datenpfad. Blau: Steuersignale, rot:
+           Statussignale.}
+  \label{fig:gesamt}
+\end{figure}
+
+Abbildung~\ref{fig:gesamt} zeigt die Aufteilung in Steuerwerk und Datenpfad. Der
+Zustandshandler wertet die Statussignale des Datenpfads aus und bestimmt den
+Folgezustand; der Decoder erzeugt daraus die Steuersignale. Vier Statussignale
+gehen zusätzlich direkt in den Decoder, weil einige Freigaben vom Datenbit im
+aktuellen Takt abhängen (Mealy-Anteile, Abschnitt~\ref{sec:rt}). \sig{dout} und
+\sig{error} kommen direkt aus den Registern \sig{R} und \sig{err}, \sig{dout\_valid}
+und \sig{done} aus dem Decoder. Abbildung~\ref{fig:virtuoso-top} zeigt die
+synthetisierte Gesamtschaltung.
+
+\clusterfig{Schaltplan der Gesamtschaltung (Virtuoso, oberste Hierarchieebene)}
+  {Virtuoso: Schematic-Ansicht der Top-Zelle \texttt{modexp} aus
+   \texttt{syn/results/modexp.syn.v}, vollständig; Instanzen
+   \texttt{u\_state\_handler}, \texttt{u\_control\_decoder} und Datenpfad sichtbar}
+  {fig:virtuoso-top}
+
+\section{Simulation und Verifikation}
+\label{sec:verifikation}
+
+\subsection{Verifikationsstrategie}
+
+Alle Tests sind selbstprüfend: Sie vergleichen die Ausgänge der Schaltung mit
+Erwartungswerten aus dem Python-Referenzmodell und melden jede Prüfung mit
+\texttt{ok} oder \texttt{ERROR}, zum Beispiel
+\begin{lstlisting}[language={}, numbers=none, basicstyle=\ttfamily\tiny]
+ok    5720000: basic[0] b=4 e=13 n=497: r: got 000001bd (445), expected 000001bd (445)
+ok    5720000: basic[0] b=4 e=13 n=497: latency start..done (cycles): got 00000119 (281), expected 00000119 (281)
+\end{lstlisting}
+Am Ende steht \texttt{TEST PASSED} nur, wenn keine Prüfung fehlgeschlagen ist.
+Die Strategie hat vier Bausteine:
+
+\begin{enumerate}
+  \item \textbf{Erwartungswerte aus dem Modell.} \texttt{gen\_vectors.py} erzeugt
+        für jeden Vektor Ergebnis, Fehlerflag und Latenz aus \texttt{modexp\_bit}
+        und \texttt{modexp\_cycles} (Abschnitt~\ref{sec:ref}).
+  \item \textbf{Latenzprüfung.} Jede Operation prüft die exakte Taktzahl vom
+        \sig{start}-Takt bis \sig{done}. Ein Fehler im Automaten, der das Ergebnis
+        zufällig nicht verändert (zum Beispiel ein überzähliger Takt), fällt so
+        trotzdem auf.
+  \item \textbf{Protokollprüfung.} Die gemeinsamen Treiberaufgaben in
+        \texttt{modexp\_tb.svh} prüfen bei jeder Operation, dass genau vier
+        zusammenhängende \sig{dout\_valid}-Takte direkt vor dem einzigen
+        \sig{done}-Takt liegen. Außerhalb der Ladetakte liegt Zufall an \sig{din}.
+  \item \textbf{Nur über die Anschlüsse.} Bis auf die Übergangsprüfung im
+        \sig{branch\_test} und die Zustandsprüfung nach dem Reset (beide in
+        \texttt{`ifndef GATE}) greifen alle Tests nur auf die Anschlüsse zu. Damit
+        laufen alle Tests unverändert auch mit der synthetisierten und der
+        platzierten Netzliste.
+\end{enumerate}
+
+\subsection{Testfälle und Abdeckung}
+
+Tabelle~\ref{tab:tests} zeigt die sechs Tests und was sie abdecken.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Testfälle (\texttt{source/tb/*\_test.sv}, Vektoren aus \texttt{gen\_vectors.py})}
+  \label{tab:tests}
+  \scriptsize
+  \begin{tabularx}{\textwidth}{>{\ttfamily}l X X}
+    \toprule
+    \normalfont Test & prüft & deckt ab \\
+    \midrule
+    basic\_test & die 11 Beispiele des Referenzmodells ($4^{13} \bmod 497$, $e = 0$, $b = 0$, $b \ge n$, $n = 2^{32}-1$, $n < 2$, \dots) & Referenzergebnisse, alle Hauptpfade \\
+    corner\_test & 61 Vektoren: $n \in \{0, 1, 2, 2^{31}+1, 2^{32}-2, 2^{32}-1\}$, $b \in \{0, 1, n-1, n, \max\}$, $e \in \{0, 1, 2, \max\}$, alternierende Exponenten, Primzahlen (Fermat), jedes einzelne Exponentenbit $2^0 \dots 2^{31}$ & Wertebereich (Minimum, Maximum, Null), Fehlerkriterium, jede Bitposition im Exponenten (\sig{S\_EXP\_SCAN} 1 bis 32 Takte) \\
+    branch\_test & 9 Vektoren, je einer pro Verzweigung; auf RTL-Ebene muss jede der 39 Kanten aus Abbildung~\ref{fig:fsm} genommen werden, und kein anderer Übergang darf auftreten & alle Verzweigungen in beide Richtungen, Rücksprung nach \sig{mode} aus \sig{S\_MM\_DBL} und \sig{S\_MM\_SUB} \\
+    random\_test & 50 Zufallsvektoren über den vollen Bereich und 50 mit $n \le 255$ (viele Reduktionen, $b \gg n$) & Wertebereich, Umschalten aller Datenpfadbits \\
+    reset\_test & Resetwerte; Reset in \sig{S\_LOAD\_N/E/B}, \sig{S\_CHECK}, Vorreduktion, Quadrierung, Multiplikation, \sig{S\_OUT}, \sig{S\_DONE} und nach \sig{S\_ERROR}, jeweils gefolgt von einer vollständigen korrekten Operation & Reset in jeder Phase, Löschen des Fehlerflags \\
+    protocol\_test & Leerlauf ohne \sig{start}, \sig{start} während Laden, Rechnen, Ausgabe und in \sig{S\_DONE} (ignoriert, Ergebnis und Latenz unverändert), \sig{start} 3 Takte lang, 11 Operationen direkt hintereinander, \sig{error} bis zur nächsten Operation gehalten & Schnittstellenprotokoll, Abbruchkriterien \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Abdeckung des Wertebereichs.} Der \sig{corner\_test} enthält die
+Grenzen jedes Operanden (0, 1, Maximum) sowie die Fälle $b = n-1$ und $b = n$.
+Die Vektoren $3^{2^k} \bmod 1000003$ für $k = 0 \dots 31$ setzen jedes
+Exponentenbit einzeln; damit läuft die MSB-Suche \sig{S\_EXP\_SCAN} jede mögliche
+Anzahl von Takten. Die Zufallsvektoren mit kleinem $n$ erzwingen viele bedingte
+Subtraktionen in der Vorreduktion.
+
+\paragraph{Abdeckung der Verzweigungen.} Der \sig{branch\_test} zählt auf
+RTL-Ebene jeden Zustandsübergang mit und vergleicht die Menge der genommenen
+Übergänge mit den \num{39} Kanten des Zustandsgraphen. Fehlt eine Kante oder
+tritt ein nicht vorgesehener Übergang auf, schlägt der Test fehl. Ein Beispiel aus
+dem Log:
+\begin{lstlisting}[language={}, numbers=none, basicstyle=\ttfamily\tiny]
+ok    166980000: FSM edge S_MM_SUB -> S_MUL_DONE taken (19 times)
+\end{lstlisting}
+
+\subsection{Simulation der Verhaltensbeschreibung (RTL)}
+
+Die RTL wurde lokal mit Verilator~5.046 und auf dem Cluster mit ncverilog
+simuliert.
+
+\paragraph{Verilator (lokal).} \texttt{make -C sim/verilator lint} meldet keine
+Warnungen (\texttt{-Wall}). \texttt{make -C sim/verilator regress} besteht alle
+sechs Tests mit insgesamt \num{1653} Prüfungen und \num{0} Fehlern (basic 82,
+corner 432, branch 146, random 705, reset 152, protocol 136; Stand 2026-11-21).
+Die Zeilen- und Toggle-Abdeckung (\texttt{make -C sim/verilator cov}) erreicht
+jede RTL-Zeile und jeden Toggle-Punkt des Datenpfads. Nie erreicht werden nur die
+konstanten Multiplexereingänge \sig{zero} und \sig{one}, die nicht umschalten
+können, und die \texttt{default}-Zweige des Automaten, weil die Codes
+\numrange{21}{31} nicht erreichbar sind.
+
+\paragraph{Mutationsprüfung.} Um zu zeigen, dass die Tests Fehler tatsächlich
+finden, wurden auf Kopien der RTL gezielt Fehler eingebaut: invertierte Auswahl der
+bedingten Subtraktion, keine Multiplikation, vertauschte Eingänge von
+\sig{u\_x\_mux}, falscher Vergleich $n < 2$ und \sig{S\_OUT} ohne \sig{S\_DONE}.
+Jede dieser Mutationen lässt die Tests mit echten Prüffehlern scheitern, zum
+Beispiel ohne Multiplikation:
+\begin{lstlisting}[language={}, numbers=none, basicstyle=\ttfamily\tiny]
+ERROR ... basic[0] b=4 e=13 n=497: r: got 000001ad (429), expected 000001bd (445)
+\end{lstlisting}
+
+\paragraph{ncverilog (Cluster).} \texttt{make -C sim regress} mit ncverilog
+15.20-s022 besteht alle sechs Tests (Ergebnis des Clusterlaufs vom 2026-11-21,
+\texttt{doc/log.md}). Die Codeabdeckung mit IMC beträgt
+\clusterval{Block-, Expression-, Toggle- und FSM-Abdeckung in \%}
+  {\texttt{make -C sim regress COV=1}, dann \texttt{make -C sim cov\_report};
+   Werte aus \texttt{sim/cov\_report.txt}}.
+\authornote{Abweichungen von 100\,\% der IMC-Abdeckung erklären; erwartet: konstante Multiplexereingänge und \texttt{default}-Zweige wie bei Verilator}
+
+\clusterfig{Waveform einer vollständigen Operation $4^{13} \bmod 497 = 445$}
+  {SimVision: \texttt{make -C sim basic\_test\_gui}; Signale \texttt{clk},
+   \texttt{start}, \texttt{din}, \texttt{dut.u\_state\_handler.state},
+   \texttt{dut.u\_state\_handler.mode}, \texttt{dout\_valid}, \texttt{dout},
+   \texttt{done}; Zeitbereich vom \texttt{start}-Takt bis \texttt{done} (281 Takte)}
+  {fig:wave-op}
+
+Abbildung~\ref{fig:wave-op} zeigt eine vollständige Operation. Zu sehen sind die
+zwölf Ladetakte mit den Bytes von $n = 497$, $e = 13$ und $b = 4$, danach der
+Wechsel von \sig{mode} zwischen \sig{RED}, \sig{SQ} und \sig{MUL}, und am Ende die
+vier Ergebnisbytes \texttt{00 00 01 bd} ($445$) mit \sig{dout\_valid}, gefolgt von
+einem \sig{done}-Takt. Der Exponent $13 = 1101_2$ führt zu drei Quadrierungen und
+zwei Multiplikationen: Nach der zweiten Quadrierung ($e_1 = 0$) folgt keine
+Multiplikation.
+
+\clusterfig{Waveform der modularen Multiplikation (Ausschnitt)}
+  {SimVision: dieselbe Simulation, Ausschnitt einiger Multiplikationsschritte; Signale
+   \texttt{state}, \texttt{dut.y\_msb}, \texttt{dut.step\_q}, \texttt{dut.p\_q},
+   \texttt{dut.s}, \texttt{dut.sub}, \texttt{dut.a\_shl}}
+  {fig:wave-mm}
+
+Abbildung~\ref{fig:wave-mm} zeigt den datenabhängigen Ablauf eines
+Multiplikationsschritts: Bei \sig{y\_msb} = 0 bleibt der Automat in
+\sig{S\_MM\_DBL} und \sig{step} zählt in jedem Takt; bei \sig{y\_msb} = 1 folgen
+\sig{S\_MM\_ADD} und \sig{S\_MM\_SUB}, und \sig{step} zählt erst in
+\sig{S\_MM\_SUB}. An \sig{s[33]} ist abzulesen, ob die bedingte Subtraktion
+ausgeführt wurde.
+
+\subsection{Fehler, die die Verifikation gefunden hat}
+
+Einige Fehler wurden erst durch Tests, Lint oder die Simulatoren gefunden; sie
+zeigen, welche Prüfschritte nötig waren (Quelle: \texttt{doc/log.md}):
+
+\begin{itemize}
+  \item \textbf{Latenzformel.} Die Latenz für $e = 0$ stand im Entwurfsdokument
+        zunächst als $89 + 2\,\mathrm{popcount}(b)$; der Vergleich mit
+        \texttt{modexp\_cycles} ergab $85 + 2\,\mathrm{popcount}(b)$.
+  \item \textbf{Lint.} Verilator meldete \texttt{WIDTHTRUNC} in \sig{eq\_const}
+        (\num{32}-Bit-Konstante an \num{5}-Bit-Vergleich). Behoben durch einen
+        typisierten Parameter und Konstanten passender Breite aus dem Top-Modul.
+  \item \textbf{Wettlauf in der Übergangsprüfung.} Der \sig{branch\_test} tastete
+        den Zustand zunächst bei \texttt{posedge clk} ab, gleichzeitig mit dem
+        Registerupdate, und hätte nur Selbstschleifen gesehen. Abtastung bei
+        \texttt{negedge clk} behebt das.
+  \item \textbf{Reset einen Takt zu spät.} Im \sig{reset\_test} traf der Reset für
+        \enquote{Takt 13} den Zustand \sig{S\_RED\_INIT} statt \sig{S\_CHECK}.
+  \item \textbf{Simulatorunterschiede.} Auf dem Cluster schlug die Übersetzung
+        mit ncverilog fehl, obwohl Verilator die Tests akzeptiert hatte: ncvlog
+        verlangt die Deklaration von Signalen vor ihrer Verwendung in eingebundenen
+        Tasks, und ncelab~15.20 akzeptiert keine \texttt{string}-Variablen als
+        Dateinamen von \texttt{\$dumpfile} und \texttt{\$readmemh}. Beides wurde in
+        den Testbenches behoben; danach bestanden alle Tests auf beiden Simulatoren.
+\end{itemize}
+
+\subsection{Simulation der Netzlisten}
+
+Da alle Tests nur die Anschlüsse verwenden, laufen sie unverändert mit der
+synthetisierten Netzliste (\texttt{make -C sim regress\_gate}, Zellmodelle der
+c35-Bibliothek) und mit der platzierten und verdrahteten Netzliste samt
+SDF-Verzögerungen (\texttt{make -C sim regress\_lay}).
+
+\begin{itemize}
+  \item Synthetisierte Netzliste:
+        \clusterval{Ergebnis von \texttt{regress\_gate}, PASS/FAIL je Test}
+          {\texttt{make -C sim regress\_gate}, Logs \texttt{sim/logs/<test>\_gate.log}}
+  \item P\&R-Netzliste mit SDF:
+        \clusterval{Ergebnis von \texttt{regress\_lay}, PASS/FAIL je Test}
+          {\texttt{make -C sim regress\_lay}, Logs \texttt{sim/logs/<test>\_lay\_sdf.log}}
+\end{itemize}
+
+Bestehen die Netzlisten dieselben Tests mit derselben Latenz, sind Synthese und
+Layout funktional korrekt und die Schaltung hält bei \SI{20}{\nano\second} die
+Zeitbedingungen auch mit den extrahierten Verzögerungen ein.
+
+\clusterfig{Waveform der Post-Layout-Simulation mit SDF}
+  {SimVision: \texttt{make -C sim basic\_test\_lay\_gui}; Ausschnitt um eine
+   Taktflanke mit Umschalten von \texttt{dout} oder \texttt{done}; die Verzögerung
+   der Ausgänge gegenüber der Taktflanke ist sichtbar}
+  {fig:wave-lay}
+
+Im Gegensatz zur RTL-Simulation schalten die Ausgänge in
+Abbildung~\ref{fig:wave-lay} nicht genau mit der Taktflanke, sondern um die
+Verzögerung von Flipflop und Ausgangstreiber später. Kurzzeitige Zwischenwerte
+(Glitches) sind möglich, da sie vor der nächsten Abtastung abklingen, ändern sie das
+Ergebnis nicht.
+
+\section{Schaltungs- und Layoutsynthese}
+\label{sec:synthese}
+
+\subsection{Constraints}
+
+Die Zeitbedingungen stehen in \texttt{syn/sdc/modexp.sdc} (Listing~\ref{lst:sdc})
+und gelten für Synthese und Layout gleichermaßen. Zielbibliothek ist die
+AMS-c35-Standardzellbibliothek (\SI{0.35}{\micro\metre}, \SI{3.3}{\volt}).
+
+\begin{itemize}
+  \item \textbf{Takt:} \SI{20}{\nano\second} (\SI{50}{\mega\hertz}) mit
+        \SI{0.2}{\nano\second} Unsicherheit. Die Periode ist bewusst entspannt
+        gewählt: Für das Flächenziel soll Design Compiler die kleinste
+        Addiererarchitektur (z.\,B.\ Ripple-Carry) behalten können. Eine engere Periode
+        würde vor allem einen schnelleren und größeren \num{34}-Bit-Addierer
+        erzwingen.
+  \item \textbf{Ein- und Ausgangsverzögerung:} je \SI{4}{\nano\second} relativ zum
+        Takt für alle Ein- und Ausgänge außer \sig{clk} und \sig{rst}.
+  \item \textbf{Reset:} \sig{rst} ist als False Path ausgenommen, da er asynchron
+        wirkt.
+\end{itemize}
+
+\subsection{Schaltungssynthese}
+
+Die Synthese (\texttt{make -C syn syn}) läuft mit \texttt{compile\_ultra
+-no\_autoungroup} und einem inkrementellen zweiten Durchlauf. Die Hierarchie bleibt
+erhalten, sodass Fläche und Timing je Instanz ablesbar sind.
+
+\paragraph{Fläche.} Die Gesamtfläche beträgt
+\clusterval{Gesamtfläche in \si{\micro\metre\squared}}
+  {\texttt{syn/reports/modexp.mapped.area.rpt}, Zeile \enquote{Total cell area}},
+davon kombinatorisch
+\clusterval{Fläche in \si{\micro\metre\squared}}
+  {\texttt{syn/reports/modexp.mapped.area.rpt}, \enquote{Combinational area}}
+und sequentiell
+\clusterval{Fläche in \si{\micro\metre\squared}}
+  {\texttt{syn/reports/modexp.mapped.area.rpt}, \enquote{Noncombinational area}}.
+Die Netzliste enthält
+\clusterval{Anzahl Zellen}
+  {\texttt{syn/reports/modexp.mapped.qor.rpt}, \enquote{Leaf Cell Count}}
+Zellen, davon
+\clusterval{Anzahl sequentieller Zellen}
+  {\texttt{syn/reports/modexp.mapped.qor.rpt}, \enquote{Sequential Cell Count}}
+Flipflops. Aus der RTL ergeben sich \num{211} Registerbits
+(Tabelle~\ref{tab:register}); die Zahl der sequentiellen Zellen sollte dem
+entsprechen. Erwartungsgemäß machen die Flipflops den größten Teil der Fläche aus,
+weil der Datenpfad mit nur einem Addierer sehr wenig kombinatorische Logik hat.
+\authornote{Erwartung anhand des Area-Reports bestätigen oder korrigieren; ggf.\ Flächenanteile je Instanz aus \texttt{report\_area -hierarchy} nennen}
+
+\paragraph{Ressourcen.} Design Compiler hat für \sig{u\_addsub} die Architektur
+\clusterval{DesignWare-Implementierung, z.\,B.\ \texttt{rpl} oder \texttt{cla}}
+  {\texttt{syn/reports/modexp.mapped.final\_resources.rpt}, Zeile zu \texttt{u\_addsub}}
+gewählt.
+
+\paragraph{Kritischer Timingpfad.} Der längste Pfad beginnt bei
+\clusterval{Startpunkt}
+  {\texttt{syn/reports/modexp.mapped.timing.rpt}, \enquote{Startpoint}}
+und endet bei
+\clusterval{Endpunkt}
+  {\texttt{syn/reports/modexp.mapped.timing.rpt}, \enquote{Endpoint}};
+seine Laufzeit beträgt
+\clusterval{data arrival time in ns}
+  {\texttt{syn/reports/modexp.mapped.timing.rpt}, \enquote{data arrival time}},
+der Slack
+\clusterval{Slack in ns}
+  {\texttt{syn/reports/modexp.mapped.timing.rpt}, \enquote{slack (MET/VIOLATED)}}.
+Erwartet wird der Pfad aus Abschnitt~\ref{sec:datenpfad}: von einem Flipflop in
+\sig{u\_p\_register} über \sig{u\_a\_mux}, die Übertragskette von \sig{u\_addsub}
+bis \sig{s[33]} und über die Auswahleingänge von \sig{u\_csub\_mux} und
+\sig{u\_p\_mux} zurück in \sig{u\_p\_register}. Bei positivem Slack könnte die
+Taktperiode verkürzt werden; für das Flächenziel ist das nicht nötig.
+\authornote{Pfad mit der Erwartung vergleichen; falls er anders verläuft (z.\,B.\ über \sig{u\_x\_mux} oder einen Eingang), erklären}
+
+\clusterfig{Kritischer Pfad im Timing-Report der Synthese}
+  {Ausschnitt aus \texttt{syn/reports/modexp.mapped.timing.rpt} (Start- und
+   Endpunkt, Zellen entlang der Übertragskette, Slack), als Abbildung oder als
+   gekürztes Listing}
+  {fig:timing-syn}
+
+Abbildung~\ref{fig:timing-syn} zeigt den kritischen Pfad Zelle für Zelle. Wichtig
+ist der Anteil der Übertragskette an der Gesamtlaufzeit und die Verzögerung des
+Vorzeichenbits, das als Auswahlsignal \num{33} Multiplexer treibt.
+
+\paragraph{Leistung.} Die geschätzte Leistungsaufnahme beträgt
+\clusterval{Gesamtleistung in \si{\milli\watt}}
+  {\texttt{syn/reports/modexp.mapped.power.rpt}, \enquote{Total}}
+(Schätzung von Design Compiler mit Standardschaltaktivität).
+
+\subsection{Layoutsynthese}
+
+Place \& Route mit Innovus (\texttt{make -C lay lay}) läuft in sieben Schritten:
+\texttt{init\_design}, \texttt{floorplan}, \texttt{place}, \texttt{cts},
+\texttt{route}, \texttt{finish} (Füllzellen) und \texttt{verify}.
+
+\begin{itemize}
+  \item \textbf{Floorplan:} quadratischer Kern (Seitenverhältnis 1),
+        Zielauslastung \SI{60}{\percent}, \SI{200}{\micro\metre} Abstand zwischen
+        Kern und Rand (\texttt{lay/scripts/floorplan.tcl}).
+  \item \textbf{Versorgung:} Ring aus VDD und VSS um den Kern (MET3/MET4,
+        \SI{90}{\micro\metre} breit) und vertikale Streifen in MET4 alle
+        \SI{200}{\micro\metre}.
+  \item \textbf{Anschlüsse} (\texttt{lay/pins.tcl}): links \sig{clk}, \sig{rst},
+        \sig{start} und \sig{din[7:0]}, rechts \sig{dout[7:0]}, unten
+        \sig{dout\_valid}, \sig{done} und \sig{error}. Eingänge und Ausgänge
+        liegen damit auf gegenüberliegenden Seiten, entsprechend dem Datenfluss
+        durch die Ladekette und das Ergebnisregister.
+\end{itemize}
+
+\clusterfig{Finales Layout nach Place \& Route}
+  {Innovus: \texttt{make -C lay lay\_open}, Screenshot des gesamten Cores mit
+   Power-Ring, Streifen und Anschlüssen}
+  {fig:layout}
+
+Abbildung~\ref{fig:layout} zeigt das fertige Layout. Zu sehen sind der
+Versorgungsring, die vertikalen Versorgungsstreifen, die Standardzellreihen mit
+Füllzellen und die Anschlüsse an drei Seiten.
+\authornote{Nach dem Einfügen beschreiben, wo die großen Register (z.\,B.\ \sig{P}, \sig{R}) und der Addierer platziert wurden, falls in der Ansicht erkennbar (Highlight nach Instanz)}
+
+\paragraph{Utilization und Fläche.} Die Kernfläche beträgt
+\clusterval{Kernfläche in \si{\micro\metre\squared} bzw.\ Kantenlängen}
+  {Innovus: \texttt{lay/logs/floorplan.log} oder \texttt{Floorplan > Specify Floorplan}},
+die erreichte Auslastung (Standardzellfläche ohne Füllzellen / Kernfläche)
+\clusterval{Utilization in \%}
+  {Innovus: \texttt{checkFPlan -reportUtil} bzw. \enquote{Density} in \texttt{lay/logs/route.log}, Wert vor \texttt{addFiller}}.
+\authornote{Utilization mit dem Zielwert 60\,\% vergleichen und kommentieren}
+
+\paragraph{Timing nach dem Routing.} Nach dem Routing beträgt der Setup-Slack
+\clusterval{WNS Setup in ns}
+  {\texttt{lay/reports/timing\_final/}, Zusammenfassung von \texttt{timeDesign -postRoute}}
+und der Hold-Slack
+\clusterval{WNS Hold in ns}
+  {\texttt{lay/reports/timing\_postRoute\_hold/}}.
+Gegenüber der Synthese verändert sich der Slack durch die tatsächlichen
+Leitungslängen und den Taktbaum.
+
+\paragraph{Verifikation des Layouts.} Die Prüfungen in \texttt{verify.tcl} ergaben
+\clusterval{Anzahl DRC-, Connectivity-, Antenna- und Geometry-Verletzungen}
+  {\texttt{lay/reports/final\_drc.rpt}, \texttt{final\_connectivity.rpt},
+   \texttt{final\_antenna.rpt}, \texttt{final\_geometry.rpt}}.
+Die Leistungsaufnahme nach dem Layout beträgt
+\clusterval{Gesamtleistung in \si{\milli\watt}}
+  {\texttt{lay/reports/final\_power.rpt}}.

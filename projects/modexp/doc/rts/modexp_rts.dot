@@ -1,0 +1,120 @@
+// RT sequences of modexp as a graph, same content as the RT table in doc/design.md
+// (section 8) without the control signals. One box per state (21), register transfers
+// one per line, <- = load at the end of the cycle, unlisted registers hold. Diamonds are
+// the branch conditions of the FSM (doc/fsm/modexp_fsm.dot), edges 1/0 or the mode value.
+digraph modexp_rts {
+  rankdir=TB;
+  nodesep=0.35; ranksep=0.35;
+  node [shape=box, fontname="Helvetica", fontsize=10];
+  edge [fontname="Helvetica", fontsize=8];
+
+  // states
+  S_IDLE     [label=<<b>S_IDLE</b><br/>step ← 0>];
+  S_LOAD_N   [label=<<b>S_LOAD_N</b><br/>{N,E,Y} ← {N,E,Y} &lt;&lt; 8 | din<br/>step ← byte_last ? 0 : step+1>];
+  S_LOAD_E   [label=<<b>S_LOAD_E</b><br/>{N,E,Y} ← {N,E,Y} &lt;&lt; 8 | din<br/>step ← byte_last ? 0 : step+1>];
+  S_LOAD_B   [label=<<b>S_LOAD_B</b><br/>{N,E,Y} ← {N,E,Y} &lt;&lt; 8 | din<br/>step ← byte_last ? 0 : step+1>];
+  S_CHECK    [label=<<b>S_CHECK</b><br/>err ← n_lt2<br/>exp ← 0>];
+  S_ERROR    [label=<<b>S_ERROR</b><br/>R ← 0>];
+  S_RED_INIT [label=<<b>S_RED_INIT</b><br/>P ← 0<br/>mode ← RED<br/>step ← 0>];
+  S_RED_DONE [label=<<b>S_RED_DONE</b><br/>B ← P>];
+  S_EXP_SCAN [label=<<b>S_EXP_SCAN</b><br/>if !e_msb &amp; !exp_last:<br/>  E ← E &lt;&lt; 1, exp ← exp+1>];
+  S_RES_ONE  [label=<<b>S_RES_ONE</b><br/>R ← 1>];
+  S_EXP_INIT [label=<<b>S_EXP_INIT</b><br/>R ← B<br/>if !exp_last: E ← E &lt;&lt; 1, exp ← exp+1>];
+  S_SQ_INIT  [label=<<b>S_SQ_INIT</b><br/>Y ← R<br/>P ← 0<br/>mode ← SQ<br/>step ← 0>];
+  S_SQ_DONE  [label=<<b>S_SQ_DONE</b><br/>R ← P>];
+  S_MUL_INIT [label=<<b>S_MUL_INIT</b><br/>Y ← R<br/>P ← 0<br/>mode ← MUL<br/>step ← 0>];
+  S_MUL_DONE [label=<<b>S_MUL_DONE</b><br/>R ← P>];
+  S_EXP_NEXT [label=<<b>S_EXP_NEXT</b><br/>if !exp_last: E ← E &lt;&lt; 1, exp ← exp+1>];
+  S_OUT      [label=<<b>S_OUT</b><br/>dout = R[31:24]<br/>R ← R &lt;&lt; 8<br/>step ← step+1>];
+  S_DONE     [label=<<b>S_DONE</b><br/>–>];
+
+  subgraph cluster_mm {
+    label="shared modular multiplier (x by mode: RED → 1, SQ → R, MUL → B)"; style=dashed;
+    fontname="Helvetica"; fontsize=9;
+    S_MM_DBL [label=<<b>S_MM_DBL</b><br/>P ← csub(2P − N)<br/>Y ← Y &lt;&lt; 1<br/>if !y_msb: step ← step+1>];
+    S_MM_ADD [label=<<b>S_MM_ADD</b><br/>P ← P + x>];
+    S_MM_SUB [label=<<b>S_MM_SUB</b><br/>P ← csub(P − N)<br/>step ← step+1>];
+    b_y_msb      [label="y_msb", shape=diamond, fontsize=9];
+    b_step_last1 [label="step_last", shape=diamond, fontsize=9];
+    b_step_last2 [label="step_last", shape=diamond, fontsize=9];
+    b_mode       [label="mode", shape=diamond, fontsize=9];
+  }
+
+  // branch nodes outside the multiplier
+  node [shape=diamond, fontsize=9];
+  b_start [label="start"];
+  b_byte_last_n [label="byte_last"];
+  b_byte_last_e [label="byte_last"];
+  b_byte_last_b [label="byte_last"];
+  b_n_lt2       [label="n_lt2"];
+  b_e_msb_scan  [label="e_msb"];
+  b_exp_last_scan [label="exp_last"];
+  b_exp_last_init [label="exp_last"];
+  b_e_msb_sq    [label="e_msb"];
+  b_exp_last_next [label="exp_last"];
+  b_byte_last_o [label="byte_last"];
+
+  // load
+  S_IDLE -> b_start;
+  b_start -> S_LOAD_N [label="1"];
+  b_start -> S_IDLE [label="0"];
+  S_LOAD_N -> b_byte_last_n;
+  b_byte_last_n -> S_LOAD_E [label="1"];
+  b_byte_last_n -> S_LOAD_N [label="0"];
+  S_LOAD_E -> b_byte_last_e;
+  b_byte_last_e -> S_LOAD_B [label="1"];
+  b_byte_last_e -> S_LOAD_E [label="0"];
+  S_LOAD_B -> b_byte_last_b;
+  b_byte_last_b -> S_CHECK [label="1"];
+  b_byte_last_b -> S_LOAD_B [label="0"];
+
+  // check, error
+  S_CHECK -> b_n_lt2;
+  b_n_lt2 -> S_ERROR [label="1"];
+  b_n_lt2 -> S_RED_INIT [label="0"];
+  S_ERROR -> S_OUT;
+  S_RED_INIT -> S_MM_DBL;
+
+  // modular multiplier
+  S_MM_DBL -> b_y_msb;
+  b_y_msb -> S_MM_ADD [label="1"];
+  b_y_msb -> b_step_last1 [label="0"];
+  b_step_last1 -> S_MM_DBL [label="0"];
+  b_step_last1 -> b_mode [label="1"];
+  S_MM_ADD -> S_MM_SUB;
+  S_MM_SUB -> b_step_last2;
+  b_step_last2 -> S_MM_DBL [label="0"];
+  b_step_last2 -> b_mode [label="1"];
+  b_mode -> S_RED_DONE [label="RED"];
+  b_mode -> S_SQ_DONE [label="SQ"];
+  b_mode -> S_MUL_DONE [label="MUL"];
+
+  // exponent scan
+  S_RED_DONE -> S_EXP_SCAN;
+  S_EXP_SCAN -> b_e_msb_scan;
+  b_e_msb_scan -> S_EXP_INIT [label="1"];
+  b_e_msb_scan -> b_exp_last_scan [label="0"];
+  b_exp_last_scan -> S_RES_ONE [label="1"];
+  b_exp_last_scan -> S_EXP_SCAN [label="0"];
+  S_RES_ONE -> S_OUT;
+  S_EXP_INIT -> b_exp_last_init;
+  b_exp_last_init -> S_OUT [label="1"];
+  b_exp_last_init -> S_SQ_INIT [label="0"];
+
+  // square and multiply
+  S_SQ_INIT -> S_MM_DBL;
+  S_SQ_DONE -> b_e_msb_sq;
+  b_e_msb_sq -> S_MUL_INIT [label="1"];
+  b_e_msb_sq -> S_EXP_NEXT [label="0"];
+  S_MUL_INIT -> S_MM_DBL;
+  S_MUL_DONE -> S_EXP_NEXT;
+  S_EXP_NEXT -> b_exp_last_next;
+  b_exp_last_next -> S_OUT [label="1"];
+  b_exp_last_next -> S_SQ_INIT [label="0"];
+
+  // output
+  S_OUT -> b_byte_last_o;
+  b_byte_last_o -> S_DONE [label="1"];
+  b_byte_last_o -> S_OUT [label="0"];
+  S_DONE -> S_IDLE;
+}

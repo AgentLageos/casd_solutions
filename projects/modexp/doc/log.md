@@ -182,3 +182,14 @@ the work happens.
   match between `syn`, `lay`, `sim/gate.f`, `sim/lay.f` and `$sdf_annotate` in the tests.
 - **Open (cluster):** `make -C syn syn`, `make -C sim regress_gate`, `make -C lay lay`,
   `make -C sim regress_lay` — slack, critical path, area, utilization.
+
+## 2026-11-23 Phase 2 (addition): RT sequences as a graph
+
+- **Decision:** RT sequences now also exist as a graph, `doc/rts/modexp_rts.dot` (`.svg`), next to
+  the table in `doc/design.md` section 8 (the rtl-module skill now asks for both). One box per
+  state with its register transfers, control signals only in the table, branch conditions as
+  diamonds (`y_msb`, `step_last`, `mode`, `e_msb`, `exp_last`, `byte_last`, `start`, `n_lt2`).
+- **Result:** local check (script collapsing the diamonds): 21 states and 39 state transitions,
+  identical to `doc/fsm/modexp_fsm.dot`.
+- **Decision:** report: figure `fig:rt` (`report/src/figures/modexp_rts.pdf`) added after the RT
+  table in `03-theorie.tex`.

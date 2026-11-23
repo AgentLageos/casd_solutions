@@ -1,0 +1,15 @@
+# TeX Build-Artefakte
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.swp
+*.swo
+cls/
+templates/
+vendor/
+# Submodule Build-Ordner ignorieren
+vendor/tudcd-scr/build/

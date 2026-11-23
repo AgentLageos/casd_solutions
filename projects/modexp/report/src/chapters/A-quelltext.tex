@@ -1,0 +1,38 @@
+\chapter{Quelltext}
+\label{ch:quelltext}
+
+Die folgenden Listings sind die unveränderten Quelldateien des Projekts als
+Referenz. Erläuterungen stehen in den Kapiteln~\ref{ch:theorie}
+und~\ref{ch:implementierung}.
+
+\section{RTL}
+
+\codefile{code/modexp.v}{Top-Modul \texttt{modexp.v}}{lst:top}
+\codefile{code/modexp_state_handler.v}{Zustandshandler \texttt{modexp\_state\_handler.v}}{lst:state}
+\codefile{code/modexp_control_decoder.v}{Steuersignal-Decoder \texttt{modexp\_control\_decoder.v}}{lst:dec}
+\codefile{code/addsub.v}{Baublock \texttt{addsub.v}}{lst:addsub}
+\codefile{code/mux2.v}{Baublock \texttt{mux2.v}}{lst:mux2}
+\codefile{code/mux_n.v}{Baublock \texttt{mux\_n.v}}{lst:muxn}
+\codefile{code/dff_en_reg.v}{Baublock \texttt{dff\_en\_reg.v}}{lst:dff}
+\codefile{code/counter.v}{Baublock \texttt{counter.v}}{lst:counter}
+\codefile{code/eq_const.v}{Baublock \texttt{eq\_const.v}}{lst:eqconst}
+
+\section{Constraints}
+
+\codefilelang{tcl}{code/modexp.sdc}{Zeitbedingungen \texttt{syn/sdc/modexp.sdc}}{lst:sdc}
+
+\section{Referenzmodell}
+
+\codefilelang{Python}{code/modexp_ref.py}{Referenzmodell \texttt{python/modexp\_ref.py}}{lst:ref}
+\codefilelang{Python}{code/gen_vectors.py}{Testvektorgenerator \texttt{python/gen\_vectors.py}}{lst:genvec}
+
+\section{Testbenches}
+
+\codefile{code/tb_utils.svh}{Prüfhilfen \texttt{tb\_utils.svh}}{lst:tbutils}
+\codefile{code/modexp_tb.svh}{Treiberaufgaben \texttt{modexp\_tb.svh}}{lst:tbdrv}
+\codefile{code/basic_test.sv}{\texttt{basic\_test.sv}}{lst:basic}
+\codefile{code/corner_test.sv}{\texttt{corner\_test.sv}}{lst:corner}
+\codefile{code/branch_test.sv}{\texttt{branch\_test.sv}}{lst:branch}
+\codefile{code/random_test.sv}{\texttt{random\_test.sv}}{lst:random}
+\codefile{code/reset_test.sv}{\texttt{reset\_test.sv}}{lst:reset}
+\codefile{code/protocol_test.sv}{\texttt{protocol\_test.sv}}{lst:protocol}
