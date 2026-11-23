@@ -111,7 +111,8 @@ Record the answer and describe the chosen instance consistently in every chapter
    repo.** Clone the template there and delete the clone's `.git` right away, so
    the files are plain files tracked by the main repo (no nested repo, no
    submodule, nothing pushed to the template's remote). Only `report/build/` is
-   ignored (project `.gitignore`); the PDF is rebuilt by `make`. Put a
+   ignored (project `.gitignore`), except the compiled PDF, which is always
+   tracked; everything there is rebuilt by `make`. Put a
    `.lcp_block` into `report/` so it is not sent to the cluster. If the directory
    already exists, look at it and ask before reusing or replacing it.
 2. **Nothing is staged, committed or pushed** in the main repo. Don't modify the design project (RTL, tests, flow, doc/) at all;
@@ -198,10 +199,11 @@ ls                             # report/ must not exist yet
 git clone git@github.com:AgentLageos/lageos_tud_tex_template.git report
 rm -rf report/.git             # part of the main repo, not a nested clone
 touch report/.lcp_block
-grep -qx 'report/build/' .gitignore || echo 'report/build/' >> .gitignore
+grep -qx 'report/build/\*' .gitignore || printf '%s\n' 'report/build/*' '!report/build/*.pdf' >> .gitignore
 ```
 
-(Adding `report/build/` to the project `.gitignore` is the only change allowed
+(Adding the `report/build/*` / `!report/build/*.pdf` rules to the project
+`.gitignore` is the only change allowed
 outside `report/`. Older projects may still have a `report/` line there from the
 `rtl-module` template; tell the user instead of building into an ignored
 directory.) Keep the template's mechanism (layout switch, Makefile).

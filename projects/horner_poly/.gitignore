@@ -32,5 +32,7 @@ lay/results/
 lay/timingReports/
 lay/*.log*
 lay/*.cmd*
-# LaTeX build output of the report (circuit-design-report skill), rebuilt by make
-report/build/
+# LaTeX build output of the report (circuit-design-report skill), rebuilt by make;
+# the compiled PDF itself is tracked
+report/build/*
+!report/build/*.pdf
