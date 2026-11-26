@@ -1,0 +1,277 @@
+% \iffalse meta-comment
+% LTeX: language=de-DE
+%
+%  TUDCD-Script -- Corporate Design of Technische Universität Dresden
+% ----------------------------------------------------------------------------
+%
+%  Copyright (C) TU Dresden <tudlatex@tu-dresden.de>, 2025
+%
+% ----------------------------------------------------------------------------
+%
+%  This work may be distributed and/or modified under the conditions of the
+%  LaTeX Project Public License, either version 1.3c of this license or
+%  any later version. The latest version of this license is in
+%    http://www.latex-project.org/lppl.txt
+%  and version 1.3c or later is part of all distributions of
+%  LaTeX version 2008-05-04 or later.
+%
+%  This work has the LPPL maintenance status "maintained".
+%
+%  The current maintainer and author of this work is Yoshi Diepelt.
+%
+% ----------------------------------------------------------------------------
+% \fi
+%
+% \iffalse ins:batch + dtx:driver
+%<*ins>
+\ifx\documentclass\undefined
+  \input docstrip.tex
+  \ifToplevel{\batchinput{tudcd.ins}}
+\else
+  \let\endbatchfile\relax
+\fi
+\endbatchfile
+%</ins>
+%<*dtx>
+\ProvidesFile{tudcd-elements.dtx}[2025/10/02]
+\documentclass[english,ngerman]{tudcddoc}
+\usepackage[T1]{fontenc}
+\usepackage[ngerman=ngerman-x-latest]{hyphsubst}
+
+\usepackage{babel}
+\usepackage[babel]{microtype}
+\RecordChanges
+\begin{document} % Diese Dokumentation dokumentiert NUR diese Datei
+  \title{\Large Dokumentation der Datei \texttt{\jobname.dtx} \\
+  \normalsize Generiert durch \texttt{\$ enginetex \jobname.dtx}}
+  \author{Jochen Diepelt}
+  \maketitle
+  \tableofcontents
+
+  \DocInput{tudcd-elements.dtx}
+\end{document}
+%</dtx>
+% \fi
+% \selectlanguage{ngerman}
+%
+% \section{\texttt{tudcd-elements}: Gestaltungselemente für das Corporate Design der \TUD}
+%
+% \subsection{Vorbemerkung}
+%
+% In dieser Datei werden die Spät eingestellten Gestaltungelente definiert.
+% Dabei wird der KOMA Eigene Mechanismus zur Einstellung der Schriften genutzt, womit über \dmacro{\setkomafont} und
+% \dmacro{\usekomafont} die Schriften deklariert werden.
+%
+% Für Einstellungen der Abschnittsüberschriften wird das Macro \dmacro{\RedeclareSectionCommand}, ebenfalls aus \KOMAScript~\cite{komascriptDocs}, verwendet.
+%
+% \subsection{Optionen}
+%
+% Das Corporate Design sieht vor, dass der Haupttext im Flattersatz gesetzt wird.
+% Da für wissenschaftliche Publikationen jedoch ein Flattersatz unüblich ist, wird hier eine Option eingeführt,
+% welche diesen steuert.
+%    \begin{macrocode}
+%<*prelim-declaration>
+\bool_new:N\l_@@_elements_ragged_right_bool
+%</prelim-declaration>
+%    \end{macrocode}
+%
+% Die beiden Optionen \doption{flush-left} und \doption{no-flush-left} werden eingeführt
+% um den Flattersatz zu steuern.
+%
+%    \begin{macrocode}
+%<*option-ragged&peri>
+  flush-left .bool_set:N = \l_@@_elements_ragged_right_bool,
+  flush-left .default:n = true,
+  flush-left .initial:n = true,
+  flush-left .usage:n = preamble,
+  no-flush-left .bool_set_inverse:N = \l_@@_elements_ragged_right_bool,
+  no-flush-left .default:n = true,
+  no-flush-left .usage:n = preamble,
+%</option-ragged&peri>
+%    \end{macrocode}
+%
+% Dabei wird dies mit dem Paket \dpkg{ragged2e} umgesetzt, da dieses ermöglicht, Wörter im
+% Flattersatz umzubrechen, was mit dem \LaTeX\ Befehl \dmacro{\raggedright} nicht möglich ist.
+%
+%    \begin{macrocode}
+%<*body&peri>
+\RequirePackage{ragged2e}
+\hook_gput_code:nnn{begindocument/end}{set-tudcd-raggedright}{
+  \bool_if:nT{\l_@@_elements_ragged_right_bool}{
+    \RaggedRight%
+  }
+}
+%</body&peri>
+%    \end{macrocode}
+%
+% \subsection{Konfiguration der Überschriften einzelner Gliederungsebenen}
+%
+%
+% Für Berichte und Bücher werden die Kapitelseiten so gesetzt, dass der Fließtext auf einer festgelegten Höhe beginnt.
+% Dafür wird das Makro \dmacro{\chapterlinesformat} umdefiniert.
+%
+% Da die absolute Positionierung der Kapitelüberschriften in \KOMAScript nicht vorgesehen ist,
+% wird ein wenig einer Box um den Titel getrickst.
+%
+%    \begin{macrocode}
+%<*body&peri>
+%<*book|report>
+\newlength\tudcd@elements@height%
+\newsavebox\tudcd@elements@chaptertitlebox%
+%% Ebene, Nummer, Text
+\renewcommand{\chapterlinesformat}[3]{%
+\savebox{\tudcd@elements@chaptertitlebox}{\parbox[t][0pt][t]{\linewidth}{\color_ensure_current:\raggedchapter\@hangfrom{#2}{#3}}}%
+\setlength\tudcd@elements@height{\dimexpr(\ht\tudcd@elements@chaptertitlebox+\dp\tudcd@elements@chaptertitlebox)}% Hier ist die komplette Höhe des Titels
+\global\tudcd@elements@height=\tudcd@elements@height%
+\makebox(\linewidth,0pt)[lt]{%
+  \usebox{\tudcd@elements@chaptertitlebox}%
+}%
+}%
+%    \end{macrocode}
+%
+% Anschließend wird für den Abstand zwischen Kapiteltitel und Fließtext mittels \dmacro{RedeclareSectionCommand} festgelegt
+%    \begin{macrocode}
+\RedeclareSectionCommand[
+  beforeskip=0pt,%
+  afterskip=12cm,%
+  afterindent=false,
+]{chapter}
+%</book|report>
+%    \end{macrocode}
+%
+% Anschließend werden die einzelnen Gestaltungselemente durchdefiniert.
+%
+% Gliederungsüberschriften können farbig hervorgehoben werden, daher wird den \dmacro{\setkomafont} Einstellungen
+% \dmacro{\@@_select_highlight_color:} mitgegeben.
+%
+%    \begin{macrocode}
+%<book|report>\setkomafont{chapter}{\huge\@@_select_highlight_color:\bfseries\sffamily}
+\setkomafont{section}{\LARGE\@@_select_highlight_color:\bfseries\sffamily}
+\setkomafont{subsection}{\Large\@@_select_highlight_color:\bfseries\sffamily}
+\setkomafont{subsubsection}{\normalsize\@@_select_highlight_color:\bfseries\sffamily}
+\setkomafont{paragraph}{\normalsize\@@_select_highlight_color:\bfseries}
+%    \end{macrocode}
+%
+% \todo{Wie könnte man Randnotizen einstellen?}
+%
+%
+%    \begin{macrocode}
+\newkomafont{marginote}{\footnotesize}
+\setkomafont{footnote}{\footnotesize\upshape}
+%    \end{macrocode}
+%
+% Der Titel und Untertitel wird auch entsprechend eingestellt
+%    \begin{macrocode}
+\setkomafont{title}{\fontsize{44\tudpt}{45\tudpt}\selectfont\@@_select_highlight_color:\sffamily\bfseries}
+\setkomafont{subtitle}{\fontsize{25\tudpt}{30\tudpt}\selectfont\@@_select_highlight_color:\sffamily}
+\setkomafont{author}{\sffamily\@@_select_highlight_color:\LARGE}
+\setkomafont{subject}{\normalfont\@@_select_highlight_color:\LARGE}
+\setkomafont{date}{\@@_select_highlight_color:\LARGE}
+\newkomafont{entity}{\fontsize{10\tudpt}{12\tudpt}\selectfont\sffamily}
+%    \end{macrocode}
+%
+%    \begin{macrocode}
+\newcommand{\defineparameter}[2][]{%
+  \expandafter\def\csname tudcd@#2\endcsname{#1}%
+  \expandafter\NewDocumentCommand\csname #2\endcsname{O{##2} m}{%
+    \expandafter\def\csname tudcd@#2\endcsname{##2}%
+  }%
+}
+\defineparameter{entity}
+%    \end{macrocode}
+%
+% \begin{codedescribe}[
+% new=0.5.3,
+% macro
+% ]{\maketitle}
+% \begin{codesyntax}
+% \tsobj[macro]{\maketitle}
+% \end{codesyntax}
+% Das ist der Befehl, welcher die Titelei setzt.
+%
+%    \begin{macrocode}
+\providecommand{\maketitle}{}
+%<*article>
+\renewcommand{\maketitle}{%
+\thispagestyle{tudcdtitleheadpage}
+
+\group_begin:
+  %\setlength{\tudcd@gridcolumnwidth}{\tudcd@getgridcolumnwidth{4}}%
+  \setlength{\parindent}{0pt}%
+  \raggedright%
+  \vspace*{\dimexpr(\l_@@_logoheight_dim+10\tudpt)}%
+  \group_begin:
+  \noprotrusion\noindent\usekomafont{entity}\tudcd@entity\par
+  \group_end:
+
+  \vspace*{\dimexpr(\l_@@_logoheight_dim-10\tudpt)}%
+
+  {\noprotrusion\noindent\usekomafont{titlehead}\@titlehead\par}
+
+  {\noprotrusion\noindent\usekomafont{title}\@title\par}
+
+  {\noprotrusion\noindent\usekomafont{subtitle}\@subtitle\par}
+
+  {\noprotrusion\noindent\usekomafont{subject}\@subject\par}
+
+  \bigskip
+
+  {\noprotrusion\noindent\usekomafont{author}\@author\par}
+
+  \bigskip
+
+  {\noprotrusion\noindent\usekomafont{date}\@date\par}
+
+\group_end:
+}
+\newcommand\makeshorttitle{
+  \thispagestyle{tudcdtitleheadpage}
+\group_begin:
+  %\setlength{\tudcd@gridcolumnwidth}{\tudcd@getgridcolumnwidth{4}}%
+  \setlength{\parindent}{0pt}%
+  \raggedright%
+  \vspace*{\dimexpr(\l_@@_logoheight_dim+10\tudpt)}%
+  \group_begin:
+  \noprotrusion\noindent\usekomafont{entity}\tudcd@entity\par
+  \group_end:
+
+  \vspace*{\dimexpr(\l_@@_logoheight_dim-10\tudpt)}%
+\group_end:
+}
+%</article>
+%<*report|book>
+\renewcommand{\maketitle}{%
+\begin{tudcdtitlepage}
+
+  \group_begin:
+  \raggedright%
+
+  \vspace*{2\l_@@_logoheight_dim}%
+
+  {\usekomafont{titlehead}\noprotrusion\noindent\@titlehead\par}
+
+  {\usekomafont{title}\noprotrusion\noindent\@title\par}
+
+  {\usekomafont{subtitle}\noprotrusion\noindent\@subtitle\par}
+
+  {\usekomafont{subject}\noprotrusion\noindent\@subject\par}
+
+  \bigskip
+
+  {\usekomafont{author}\noprotrusion\noindent\@author\par}
+
+  \bigskip
+
+  {\usekomafont{date}\noprotrusion\noindent\@date\par}
+
+  \vfill
+
+  \group_end:
+\end{tudcdtitlepage}
+}%
+%</report|book>
+%</body&peri>
+%    \end{macrocode}
+%
+% \end{codedescribe}
+%

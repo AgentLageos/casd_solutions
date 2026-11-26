@@ -1,0 +1,84 @@
+// RT sequences of equation_bisection: one box per state (register transfers, ← = load at
+// the end of the cycle), diamonds = branch conditions. Same states and transitions as
+// doc/fsm/equation_bisection_fsm.dot and the table in doc/design.md section 8.
+digraph equation_bisection_rts {
+  rankdir=TB;
+  node [shape=box, fontname="Helvetica", fontsize=9];
+  edge [fontname="Helvetica", fontsize=8];
+
+  S_IDLE [label=<<b>S_IDLE</b><br/>WORD ← 0<br/>INV ← 0>];
+  b_start [shape=diamond, label="start"];
+  S_LOAD [label=<<b>S_LOAD</b><br/>if din_valid: C[WORD] / A / B / TOL / MI ← din<br/>if din_valid: INV ← INV ∨ special(din)  (words 0..9)<br/>if din_valid: WORD ← WORD + 1>];
+  b_load [shape=diamond, label="din_valid &\nword_last"];
+  S_CHECK [label=<<b>S_CHECK</b><br/>M ← A<br/>ITER ← 0<br/>EXIT ← EX_INVALID>];
+  b_inv [shape=diamond, label="inv"];
+
+  S_IDLE -> b_start; b_start -> S_LOAD [label="1"]; b_start -> S_IDLE [label="0"];
+  S_LOAD -> b_load; b_load -> S_CHECK [label="1"]; b_load -> S_LOAD [label="0"];
+  S_CHECK -> b_inv; b_inv -> S_RESULT [label="1"]; b_inv -> S_FA_ISSUE [label="0"];
+
+  subgraph cluster_start { label="start-up: f(a), f(b) back-to-back"; style=dashed;
+    S_FA_ISSUE [label=<<b>S_FA_ISSUE</b><br/>horner ← x = M (a)<br/>M ← B>];
+    S_FB_ISSUE [label=<<b>S_FB_ISSUE</b><br/>horner ← x = M (b)>];
+    S_FAB_WAIT [label=<<b>S_FAB_WAIT</b><br/>F1 ← flags(y)>];
+    b_yab [shape=diamond, label="y_valid"];
+    S_FB_CAPTURE [label=<<b>S_FB_CAPTURE</b><br/>F2 ← flags(y)>];
+    S_FA_CHECK [label=<<b>S_FA_CHECK</b><br/>EXIT ← fa_ovf ? EX_OVERFLOW : EX_EXACT_A>];
+    b_faovf [shape=diamond, label="fa_ovf"];
+    b_fazero [shape=diamond, label="fa_zero"];
+    S_FB_CHECK [label=<<b>S_FB_CHECK</b><br/>EXIT ← fy_ovf ? EX_OVERFLOW :<br/>fy_zero ? EX_EXACT_B : EX_NOSIGN>];
+    b_fbovf [shape=diamond, label="fy_ovf"];
+    b_fbzero [shape=diamond, label="fy_zero"];
+    b_nosign [shape=diamond, label="same_sign"];
+  }
+  S_FA_ISSUE -> S_FB_ISSUE -> S_FAB_WAIT -> b_yab;
+  b_yab -> S_FB_CAPTURE [label="1"]; b_yab -> S_FAB_WAIT [label="0"];
+  S_FB_CAPTURE -> S_FA_CHECK -> b_faovf;
+  b_faovf -> S_RESULT [label="1"]; b_faovf -> b_fazero [label="0"];
+  b_fazero -> S_RESULT [label="1"]; b_fazero -> S_FB_CHECK [label="0"];
+  S_FB_CHECK -> b_fbovf;
+  b_fbovf -> S_RESULT [label="1"]; b_fbovf -> b_fbzero [label="0"];
+  b_fbzero -> S_RESULT [label="1"]; b_fbzero -> b_nosign [label="0"];
+  b_nosign -> S_RESULT [label="1"]; b_nosign -> S_MID_ISSUE [label="0"];
+
+  subgraph cluster_loop { label="bisection loop, 40 cycles per pass"; style=dashed;
+    S_MID_ISSUE [label=<<b>S_MID_ISSUE</b><br/>fp_add ← B + A>];
+    S_WID_ISSUE [label=<<b>S_WID_ISSUE</b><br/>fp_add ← B + (−A)>];
+    S_ADD_WAIT [label=<<b>S_ADD_WAIT</b><br/>–>];
+    S_MID_LOAD [label=<<b>S_MID_LOAD</b><br/>M ← half(s)<br/>MOVF ← ovf(s)>];
+    S_WID_LOAD [label=<<b>S_WID_LOAD</b><br/>WIDE ← TOL &lt; |s|>];
+    S_MID_CHECK [label=<<b>S_MID_CHECK</b><br/>EXIT ← movf ? EX_OVERFLOW : EX_CONV>];
+    b_movf [shape=diamond, label="movf"];
+    b_wide [shape=diamond, label="wide"];
+    S_STEP_CHECK [label=<<b>S_STEP_CHECK</b><br/>EXIT ← m_eq_a ∨ m_eq_b ? EX_STALL : EX_MAXITER>];
+    b_stall [shape=diamond, label="m_eq_a |\nm_eq_b"];
+    b_imax [shape=diamond, label="iter_max"];
+    S_FM_ISSUE [label=<<b>S_FM_ISSUE</b><br/>horner ← x = M (m)>];
+    S_FM_WAIT [label=<<b>S_FM_WAIT</b><br/>F2 ← flags(y)>];
+    b_ym [shape=diamond, label="y_valid"];
+    S_FM_CHECK [label=<<b>S_FM_CHECK</b><br/>ITER ← ITER + 1<br/>EXIT ← fy_ovf ? EX_OVERFLOW : EX_EXACT_M>];
+    b_fmovf [shape=diamond, label="fy_ovf"];
+    b_fmzero [shape=diamond, label="fy_zero"];
+    b_same [shape=diamond, label="same_sign"];
+    S_UPDATE_A [label=<<b>S_UPDATE_A</b><br/>A ← M>];
+    S_UPDATE_B [label=<<b>S_UPDATE_B</b><br/>B ← M>];
+  }
+  S_MID_ISSUE -> S_WID_ISSUE -> S_ADD_WAIT -> S_MID_LOAD -> S_WID_LOAD -> S_MID_CHECK -> b_movf;
+  b_movf -> S_RESULT [label="1"]; b_movf -> b_wide [label="0"];
+  b_wide -> S_RESULT [label="0"]; b_wide -> S_STEP_CHECK [label="1"];
+  S_STEP_CHECK -> b_stall;
+  b_stall -> S_RESULT [label="1"]; b_stall -> b_imax [label="0"];
+  b_imax -> S_RESULT [label="1"]; b_imax -> S_FM_ISSUE [label="0"];
+  S_FM_ISSUE -> S_FM_WAIT -> b_ym;
+  b_ym -> S_FM_CHECK [label="1"]; b_ym -> S_FM_WAIT [label="0"];
+  S_FM_CHECK -> b_fmovf;
+  b_fmovf -> S_RESULT [label="1"]; b_fmovf -> b_fmzero [label="0"];
+  b_fmzero -> S_RESULT [label="1"]; b_fmzero -> b_same [label="0"];
+  b_same -> S_UPDATE_A [label="1"]; b_same -> S_UPDATE_B [label="0"];
+  S_UPDATE_A -> S_MID_ISSUE; S_UPDATE_B -> S_MID_ISSUE;
+
+  S_RESULT [label=<<b>S_RESULT</b><br/>R ← {M, A, B, QNAN}[r_sel(EXIT)]<br/>ST ← status(EXIT)>];
+  S_RESULT -> S_DONE;
+  S_DONE [label=<<b>S_DONE</b><br/>done = 1>];
+  S_DONE -> S_IDLE [constraint=false];
+}

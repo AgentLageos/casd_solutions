@@ -1,0 +1,149 @@
+\chapter{Implementation and Verification}
+\label{ch:implementation}
+
+\section{RTL and generator}
+\label{sec:rtl}
+
+The datapath is described as structured RTL and synthesized, not drawn by hand: with
+twelve floating-point operators and about \num{2570} flip-flops the circuit is far
+beyond what a hand-drawn schematic can capture, and the Virtuoso schematic is a view of
+the synthesized netlist. To keep that view readable, every module consists of instances
+and wires only, and the logic sits in 22 small hand-written, parameterized leaf modules
+in \sig{source/rtl/} (unpack, multiplier, adder, shifters, leading zero count,
+rounding, special-value mux, registers, delay lines).
+
+\sig{gen/generate} (Python, standard library only) writes the parts that Verilog
+parameters cannot express readably:
+\begin{itemize}
+  \item \sig{horner\_poly.v} (\cref{lst:top}): $N$ \sig{fp\_mul}/\sig{fp\_add} pairs
+        (\sig{u\_step<k>\_fmul}, \sig{u\_step<k>\_fadd}), the coefficient wiring (step $k$
+        reads $a_{N-k}$), the $x$ delay lines, the valid shift register, the Inf/NaN
+        detectors and the output muxes;
+  \item \sig{horner\_poly\_config.vh} with $N, E, M, W, L$ and the stage counts;
+  \item testbench includes (parameters, DUT instance) and a complete run directory per
+        flow (simulation, synthesis, layout) for the variant \sig{horner\_poly<N>}.
+\end{itemize}
+The options are the degree, the format ($E$, $M$) and the stages per fmul (0--3) and
+fadd (0--4). This document covers only the default call \texttt{gen/generate}
+(variant \sig{horner\_poly6}).
+
+\clusterfig{Virtuoso schematic of the synthesized top level}
+  {Virtuoso: import the netlist \texttt{syn/genout/horner\_poly6/results/} (Verilog
+   In), screenshot of \texttt{horner\_poly} with the six \texttt{fp\_mul}/\texttt{fp\_add}
+   pairs and the delay lines}
+  {fig:schematic}
+
+\Cref{fig:schematic} shows the synthesized top level: the chain of the six steps from
+left to right, with the $x$ delay lines alongside.
+
+\section{Verification}
+\label{sec:verification}
+
+Six self-checking SystemVerilog tests share a scoreboard monitor
+(\sig{horner\_poly\_tb.svh}, \cref{lst:tb}) that runs in every cycle of every test:
+each \sig{x\_valid} pushes the expected word, each \sig{y\_valid} pops and compares it
+bit-exactly; the output must arrive exactly $L$ cycles after its input; \sig{busy} is
+checked every cycle; reset drops all entries. The driver streams one $x$ per cycle and
+drains the pipeline before a coefficient change. \Cref{tab:tests} lists the tests.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tests (vectors from \sig{gen\_vectors.py}, seed 2026)}
+  \label{tab:tests}
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    Test & Content \\
+    \midrule
+    \sig{basic\_test} & 16 reference examples (exact results, Taylor series,
+      cancellation, ties, overflow, underflow, invalid) \\
+    \sig{corner\_test} & 75 vectors: special $x$, Inf/NaN in every position, overflow
+      and underflow in fmul and fadd, signed zeros, ties and rounding carries \\
+    \sig{random\_test} & 600 vectors: values in $[-1, 1]$, wide range
+      $2^{-70} \dots 2^{70}$, random bit patterns \\
+    \sig{stream\_test} & 6 groups of 64 $x$ back-to-back, then with 30\,\% and 70\,\%
+      idle cycles: throughput and per-evaluation flags \\
+    \sig{protocol\_test} & idle inputs, single $x$, 64 back-to-back, alternating
+      \sig{x\_valid}: latency and \sig{busy} \\
+    \sig{reset\_test} & asynchronous reset with 1 to $L+3$ evaluations in flight \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+All tests use only the ports, so they run unchanged on the RTL, the synthesized and the
+post-layout netlist.
+
+\paragraph{Local results (Verilator 5.046).} All six tests pass on the RTL (basic 24,
+corner 83, random 610, stream \num{1173}, protocol 114, reset 108 checks). The same
+regression passes for six further generated configurations (combinational,
+1/1 and 3/4 stages, degree 1, degree 3 binary16, degree 8 bfloat16). Line and branch
+coverage are \SI{100}{\percent}, toggle coverage \SI{98.8}{\percent}; the untoggled
+points are constant by construction (e.g.\ the QNAN input of \sig{u\_y\_mux}).
+
+Two checks found gaps in the tests rather than in the RTL. Toggle coverage showed
+that the multiplier's rounding carry (product rounds up to 2.0) never occurred, which
+led to a dedicated corner vector. A mutation check with 20 injected bugs first killed
+only 14; four new corner vectors (underflow threshold, sticky bit on the adder carry
+path, denormal flushing, Inf times 0.5) raised this to 18, and the two survivors are
+equivalent mutants that cannot change any output.
+
+\paragraph{Cluster results (ncverilog).}
+RTL: \clusterval{PASS/FAIL per test}{\texttt{make -C sim/genout/horner\_poly6 regress},
+summary in \texttt{logs/}}. Gate level and post-layout:
+\clusterval{PASS/FAIL per test}{\texttt{make -C sim/genout/horner\_poly6 regress\_gate
+regress\_lay}}. Coverage:
+\clusterval{line/branch/toggle coverage}{\texttt{make -C sim/genout/horner\_poly6
+cov\_report}, \texttt{cov\_report.txt}}.
+
+\clusterfig{Waveform: back-to-back evaluations}
+  {SimVision: \texttt{protocol\_test}, signals \texttt{x\_valid}, \texttt{x},
+   \texttt{busy}, \texttt{y\_valid}, \texttt{y}; show the first inputs and the
+   corresponding outputs 30 cycles later}
+  {fig:wave}
+
+\Cref{fig:wave} shows the streaming behavior: consecutive inputs produce consecutive
+outputs exactly 30 cycles later, and \sig{busy} stays high until the last result has
+left the pipeline.
+
+\section{Synthesis and layout}
+\label{sec:synthesis}
+
+The constraints (generated \sig{syn/genout/horner\_poly6/sdc/horner\_poly.sdc}) set a
+clock period of \SI{20}{\nano\second} with \SI{0.2}{\nano\second} uncertainty and
+\SI{4}{\nano\second} input and output delays; \sig{rst} is a false path.
+\authornote{design.md names a 10\,ns target and the testbenches use PERIOD = 10\,ns,
+the generated SDC uses 20\,ns; confirm which period the results refer to.}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Synthesis and layout results, \sig{horner\_poly6}}
+  \label{tab:synres}
+  \begin{tabular}{@{}ll@{}}
+    \toprule
+    Quantity & Value \\
+    \midrule
+    Cell area & \clusterval{area in \si{\micro\metre\squared}}{\texttt{syn/genout/horner\_poly6/reports/horner\_poly.mapped.area.rpt}, \enquote{Total cell area}} \\
+    Flip-flops & \clusterval{number of sequential cells}{same area report or \texttt{mapped.qor.rpt}} \\
+    Worst slack (syn) & \clusterval{slack in \si{\nano\second}}{\texttt{reports/horner\_poly.mapped.timing.rpt}} \\
+    Utilization & \clusterval{core utilization}{Innovus, \texttt{make -C lay/genout/horner\_poly6 lay}, floorplan / final reports} \\
+    Worst slack (layout) & \clusterval{slack in \si{\nano\second}}{\texttt{lay/genout/horner\_poly6/reports/}, final timing report} \\
+    Power & \clusterval{total power}{\texttt{lay/genout/horner\_poly6/reports/final\_power.rpt}} \\
+    DRC / connectivity & \clusterval{violations}{\texttt{reports/final\_drc.rpt}, \texttt{final\_connectivity.rpt}} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\Cref{tab:synres} collects the results. The critical path is expected inside one of the
+five stages of a Horner step, most likely the multiplier stage \sig{MP} or the combined
+stage \sig{MR+AS} (round, then align). The path found is
+\clusterval{start and end point of the critical path and the stage it lies in}
+{\texttt{mapped.timing.rpt}, start point / end point}. If one stage dominates, the cut
+presets in the generator are adjusted; the RTL blocks stay unchanged.
+
+\clusterfig{Final layout after place and route}
+  {Innovus: \texttt{make -C lay/genout/horner\_poly6 lay\_open}, screenshot of the
+   whole core with power ring}
+  {fig:layout}
+
+\Cref{fig:layout} shows the final layout. Most of the area is expected in the twelve
+operators, the multiplier arrays in particular, and in the \num{800} flip-flops of the
+$x$ delay lines.

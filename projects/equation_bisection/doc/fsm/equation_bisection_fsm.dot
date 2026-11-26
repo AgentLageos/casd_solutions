@@ -1,0 +1,49 @@
+// FSM of equation_bisection, 23 states, binary encoded (5 bit). Edge labels "→ EX_*" = exit code
+// written into EXIT by the check state; S_RESULT writes root/status from it.
+digraph equation_bisection_fsm {
+  rankdir=TB;
+  node [shape=ellipse, fontname="Helvetica", fontsize=10];
+  edge [fontname="Helvetica", fontsize=8];
+
+  S_IDLE -> S_IDLE [label="!start"];
+  S_IDLE -> S_LOAD [label="start"];
+  S_LOAD -> S_LOAD [label="!(din_valid & word_last)"];
+  S_LOAD -> S_CHECK [label="din_valid & word_last"];
+  S_CHECK -> S_RESULT [label="inv\n→ EX_INVALID"];
+  S_CHECK -> S_FA_ISSUE [label="!inv"];
+
+  subgraph cluster_start { label="start-up: f(a), f(b) back-to-back"; style=dashed;
+    S_FA_ISSUE; S_FB_ISSUE; S_FAB_WAIT; S_FB_CAPTURE; S_FA_CHECK; S_FB_CHECK;
+  }
+  S_FA_ISSUE -> S_FB_ISSUE;
+  S_FB_ISSUE -> S_FAB_WAIT;
+  S_FAB_WAIT -> S_FAB_WAIT [label="!y_valid"];
+  S_FAB_WAIT -> S_FB_CAPTURE [label="y_valid"];
+  S_FB_CAPTURE -> S_FA_CHECK;
+  S_FA_CHECK -> S_RESULT [label="fa_ovf | fa_zero\n→ EX_OVERFLOW / EX_EXACT_A"];
+  S_FA_CHECK -> S_FB_CHECK [label="else"];
+  S_FB_CHECK -> S_RESULT [label="fy_ovf | fy_zero | same_sign\n→ EX_OVERFLOW / EX_EXACT_B / EX_NOSIGN"];
+  S_FB_CHECK -> S_MID_ISSUE [label="else"];
+
+  subgraph cluster_loop { label="bisection loop, 40 cycles per pass"; style=dashed;
+    S_MID_ISSUE; S_WID_ISSUE; S_ADD_WAIT; S_MID_LOAD; S_WID_LOAD; S_MID_CHECK; S_STEP_CHECK;
+    S_FM_ISSUE; S_FM_WAIT; S_FM_CHECK; S_UPDATE_A; S_UPDATE_B;
+  }
+  S_MID_ISSUE -> S_WID_ISSUE -> S_ADD_WAIT -> S_MID_LOAD -> S_WID_LOAD -> S_MID_CHECK;
+  S_MID_CHECK -> S_RESULT [label="movf | !wide\n→ EX_OVERFLOW / EX_CONV"];
+  S_MID_CHECK -> S_STEP_CHECK [label="else"];
+  S_STEP_CHECK -> S_RESULT [label="m_eq_a | m_eq_b | iter_max\n→ EX_STALL / EX_MAXITER"];
+  S_STEP_CHECK -> S_FM_ISSUE [label="else"];
+  S_FM_ISSUE -> S_FM_WAIT;
+  S_FM_WAIT -> S_FM_WAIT [label="!y_valid"];
+  S_FM_WAIT -> S_FM_CHECK [label="y_valid"];
+  S_FM_CHECK -> S_RESULT [label="fy_ovf | fy_zero\n→ EX_OVERFLOW / EX_EXACT_M"];
+  S_FM_CHECK -> S_UPDATE_A [label="else & same_sign"];
+  S_FM_CHECK -> S_UPDATE_B [label="else & !same_sign"];
+  S_UPDATE_A -> S_MID_ISSUE;
+  S_UPDATE_B -> S_MID_ISSUE;
+
+  S_RESULT [shape=box, style=rounded, label="S_RESULT\nroot, status ← decode(EXIT)"];
+  S_RESULT -> S_DONE;
+  S_DONE -> S_IDLE [constraint=false];
+}

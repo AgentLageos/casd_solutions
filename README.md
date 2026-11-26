@@ -14,6 +14,7 @@ The `rtl-module` skill adds a line here for every new project.
 
 - [`modexp`](projects/modexp/) — modular exponentiation b^e mod n, square-and-multiply with interleaved modular multiplication (small area, 32-bit unsigned integer), created 2026-11-20
 - [`horner_poly`](projects/horner_poly/) — polynomial f(x) by Horner's method, generated for a fixed degree (default 6), library module for other modules (high speed, fully pipelined, IEEE binary32 float), created 2026-11-23
+- [`equation_bisection`](projects/equation_bisection/) — root of a degree-6 polynomial by the bisection method, f(x) via `horner_poly6` (balanced, IEEE binary32 float), created 2026-11-26
 
 ## Repository layout
 

@@ -1,0 +1,104 @@
+\chapter{Algorithm, Number Format and Interface}
+\label{ch:algorithm}
+
+\section{Horner's method}
+\label{sec:horner}
+
+Horner's method rewrites \cref{eq:poly} as
+$y = (\dots((a_N x + a_{N-1}) x + a_{N-2}) \dots) x + a_0$, i.e.\ $N$ steps of one
+multiplication and one addition:
+\begin{align*}
+  acc_0 &= a_N, \\
+  p_k   &= \mathrm{fmul}(acc_{k-1}, x), \quad
+  acc_k  = \mathrm{fadd}(p_k, a_{N-k}), \qquad k = 1, \dots, N, \\
+  y     &= acc_N .
+\end{align*}
+Multiplication and addition round separately (no fused multiply-add). This keeps the
+operators simple and lets the reference model reproduce every intermediate result.
+
+\section{Reference model}
+\label{sec:refmodel}
+
+\sig{python/horner\_poly\_ref.py} (Python standard library only) contains an ideal
+model \sig{horner\_ideal} (exact rational arithmetic) and a bit-accurate model
+\sig{horner\_bit}, built from integer \sig{fmul}/\sig{fadd} with the same rounding
+and special-case rules as the RTL and parameterized by the format $(E, M)$. A
+self-test compares \sig{fmul}/\sig{fadd} with the host FPU: \num{29834} operations, no
+mismatch. \sig{python/gen\_vectors.py} writes the test vectors with the expected word
+$\{\mathit{invalid}, \mathit{overflow}, y\}$ from \sig{horner\_bit}; degree and format are
+read from the generated configuration header, so vectors and RTL always match.
+
+\section{Number format and precision}
+\label{sec:format}
+
+All values use the IEEE~754 binary32 encoding~\cite{ieee754} ($E = 8$ exponent bits,
+$M = 23$ fraction bits, significand $P = 24$ bits), with these simplifications in model
+and RTL alike:
+\begin{itemize}
+  \item round to nearest, ties to even;
+  \item denormal inputs are read as $\pm 0$; results below the smallest normal number
+        (after rounding) are flushed to $\pm 0$;
+  \item a result that overflows becomes $\pm\infty$ and sets \sig{overflow};
+  \item Inf/NaN inputs are not computed but detected (\sig{invalid}).
+\end{itemize}
+Internally the multiplier keeps the full $2P = 48$-bit product, and the adder aligns the
+smaller operand into $P + 3$ bits (guard, round, sticky), so both round exactly.
+
+The rounding error is that of binary32 Horner, not of the hardware. Over \num{5000}
+random vectors with $a_k, x \in [-1, 1]$ the reference model shows a mean error of
+\num{1.12}~ulp; the maximum of \num{401}~ulp occurs only under cancellation and stays
+at \num{2.45}~$u \sum |a_k||x|^k$, well within the Horner bound
+$2N u \sum |a_k||x|^k$~\cite{higham} ($u = 2^{-24}$).
+
+\section{Interface}
+\label{sec:interface}
+
+\Cref{tab:ports} lists the ports. All inputs are parallel; each coefficient has its
+own port and is read directly by its step, so the parent must keep $a_0 \dots a_6$
+stable while \sig{busy} or \sig{x\_valid} is high. Changing the coefficients (e.g.\
+from $f$ to $f'$) therefore costs one pipeline drain of at most $L$ cycles.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ports of the instance $N = 6$, binary32}
+  \label{tab:ports}
+  \begin{tabularx}{\textwidth}{@{}llcX@{}}
+    \toprule
+    Port & Dir & Width & Meaning \\
+    \midrule
+    \sig{clk} & in & 1 & clock, rising edge \\
+    \sig{rst} & in & 1 & asynchronous reset, active low, clears all registers \\
+    \sig{x\_valid} & in & 1 & \sig{x} is valid in this cycle \\
+    \sig{x} & in & 32 & argument \\
+    \sig{a0} \dots\ \sig{a6} & in & 32 each & coefficients \\
+    \sig{y\_valid} & out & 1 & \sig{y}, \sig{overflow}, \sig{invalid} belong to the
+      \sig{x} given exactly $L = 30$ cycles earlier \\
+    \sig{y} & out & 32 & $f(x)$; QNAN \texttt{0x7fc00000} if \sig{invalid} \\
+    \sig{overflow} & out & 1 & an fmul or fadd of this evaluation overflowed,
+      $y = \pm\infty$ \\
+    \sig{invalid} & out & 1 & $x$ or some $a_k$ is Inf/NaN \\
+    \sig{busy} & out & 1 & an evaluation is in flight \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+There is no backpressure: \sig{y\_valid} follows \sig{x\_valid} exactly $L$ cycles
+later, and gaps in \sig{x\_valid} are allowed. The values $N, E, M, W, L$ are exported in
+the generated header \sig{horner\_poly\_config.vh}, so the parent does not hard-code them.
+
+\section{Error criteria}
+\label{sec:errors}
+
+\begin{itemize}
+  \item \textbf{Inf/NaN in $x$}: detected at the input and carried along with the valid
+        bit; at the output $y = \text{QNAN}$, $\mathit{invalid} = 1$,
+        $\mathit{overflow} = 0$.
+  \item \textbf{Inf/NaN in a coefficient}: detected at the output from the (stable)
+        coefficient ports, same result.
+  \item \textbf{Overflow}: $\pm\infty$ propagates through the later steps, a sticky
+        overflow bit travels with the data and sets \sig{overflow}.
+  \item \textbf{Underflow}: flushed to $\pm 0$, no flag.
+  \item \textbf{Reset}: evaluations in flight are dropped, no \sig{y\_valid} for them.
+  \item \textbf{Coefficients changed while busy}: undefined results for the
+        evaluations in flight (protocol violation of the parent).
+\end{itemize}

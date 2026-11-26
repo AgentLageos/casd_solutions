@@ -1,0 +1,25 @@
+\chapter{Introduction}
+\label{ch:introduction}
+
+\sig{horner\_poly} computes
+\begin{equation}
+  y = f(x) = a_N x^N + a_{N-1} x^{N-1} + \dots + a_1 x + a_0
+  \label{eq:poly}
+\end{equation}
+in floating point. It is not a standalone design but a building block that other
+modules instantiate, the first one being a Newton's method module that evaluates $f$
+and $f'$. The coefficients are inputs, so one instance evaluates any polynomial of its
+degree.
+
+The design goal is \textbf{high speed}: one new $x$ per clock cycle, with the result a
+fixed number of cycles later. Because the parent carries the course requirement of an
+FSM with at least 16 states and one branch, this module has no FSM; its only control
+is a valid shift register (\cref{sec:control}).
+
+The degree changes the structure (number of steps, ports, pipeline length), so the
+top level is written by a Python generator. This document describes the default
+instance: degree $N = 6$, IEEE~754 binary32~\cite{ieee754}, two pipeline registers per
+multiplier and three per adder, latency $L = 30$ cycles.
+\Cref{ch:algorithm} defines the arithmetic and the interface, \cref{ch:architecture}
+the pipeline, \cref{ch:implementation} the generator, the verification and the
+synthesis and layout flow.

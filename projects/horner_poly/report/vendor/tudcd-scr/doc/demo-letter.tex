@@ -1,0 +1,65 @@
+% Start
+\documentclass{tudcdlttr}
+\iftutex
+  \usepackage{fontspec}
+\else
+  \usepackage[T1]{fontenc}
+  \usepackage[ngerman=ngerman-x-latest]{hyphsubst}
+\fi
+\usepackage[ngerman]{babel}
+%\setkomavar{Name }[Bezeichnung ]{Inhalt }
+
+% * Das sind alle Angaben im oberen Teil der Infospalte
+\setkomavar{fromentity}{Fakultät Bauingenieurwesen \\ Institut für Mechanik und Flächentragwerke}
+%\setkomavar{fromlogo}{\centering \TypesetSecondLogo{\includegraphics{example-image-a}} }
+%
+\setkomavar{fromname}{Yoshi Diepelt}
+\setkomavar{fromposition}{Wissenschaftliche Mitarbeiterin}
+%
+\setkomavar{fromphone}{0351 463 - XXXXX}
+\setkomavar{fromfax}{0351 463 - XXXXX}
+\setkomavar{fromemail}{yoshi.diepelt@tu-dresden.de}
+\setkomavar{fromurl}{tu-dresden.de/xxx}
+%
+\setkomavar{fromaddress}{TU Dresden Bau \\ Georg-Schumann-Straße 7a \\ 01887 Dresden \\ Zimmer 2026}
+%
+\setkomavar{yourref}{XXXX}
+\setkomavar{date}{\today}
+% * Alle Angaben im unteren Teil der Infospalte
+% * Alle Angaben im Brieftext
+%\setkomavar{title}[Titel]{Briefklasse}
+\setkomavar{subject}{Diese Briefklasse sollte funktional vollständig sein.}
+\setkomavar{signature}{\noindent Yoshi Diepelt}
+
+\begin{document}
+\begin{letter}{
+Technische Universität Dresden \\
+Sachgebiet A | \LaTeX{}-Team \\
+Helmholtzstr. 10 \\
+01069 Dresden}
+
+\opening{Sehr geehrte Damen und Herren und alle dazwischen und außerhalb,}
+% End
+um einen aktuellen Stand für den Fortschritt der Briefklasse zu liefern, habe ich einen
+Beispielbrief verfasst, welcher alle Vorgaben der mir gegebenen Referenz umsetzen sollte.
+
+Ein Augenmerk möchte ich hierbei auf die Infospalte wenden, welche dynamisch ihre Formatierung anhand der gegebenen Werte
+des Briefes anpasst.
+Auch kann sowohl die Rücksenderadresse als auch die Besucheradresse unabhängig voneinander
+eingestellt werden. Sollte die Besucheradresse beispielsweise leer sein,
+dann wird diese nicht gesetzt.
+
+Zweitlogos können CD-Conform mit dem Macro
+\verb|\TypesetSecondLogo| gesetzt werde, welches automagisch die Größe anpasst.
+
+Noch funktioniert leider die zweite Seite des Briefes nicht (= der Satzspiegel ist falsch), auch ist die Seitenzahl etwas verbuggt.
+
+\closing{Mit freundlichen Grüßen}
+
+
+%\encl{Anlagen}
+%\cc{Verteiler}
+\end{letter}
+
+
+\end{document}

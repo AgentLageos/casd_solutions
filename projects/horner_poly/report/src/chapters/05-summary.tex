@@ -1,0 +1,24 @@
+\chapter{Summary}
+\label{ch:summary}
+
+\sig{horner\_poly} evaluates a degree-6 binary32 polynomial with one result per clock
+cycle and a fixed latency of 30 cycles, matching the high-speed goal. Results are
+bit-exact to the Python reference model, including rounding, flushing and the error
+flags; the regression passes locally for the default and six further generated
+configurations, with full line and branch coverage.
+
+For a parent module the relevant properties are:
+\begin{itemize}
+  \item fixed latency $L$, exported in \sig{horner\_poly\_config.vh}, no backpressure;
+  \item coefficients must be stable while \sig{busy}; switching polynomials costs one
+        drain of at most $L$ cycles;
+  \item latency and clock period are traded via \texttt{--mul-stages} and
+        \texttt{--add-stages}; a latency-bound user such as Newton's method should
+        choose few stages.
+\end{itemize}
+
+Limitations: no full IEEE~754 (no denormals, no Inf/NaN arithmetic), no fused
+multiply-add, and a large area for the $x$ delay lines. Open points are the cluster
+results (\cref{sec:synthesis}) and the confirmation of the default cut presets against
+the critical path. A possible extension is Estrin's scheme as a generator option for
+lower latency.

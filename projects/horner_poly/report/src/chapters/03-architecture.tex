@@ -1,0 +1,109 @@
+\chapter{Architecture}
+\label{ch:architecture}
+
+\section{Data flow graph and scheduling}
+\label{sec:dfg}
+
+\Cref{fig:dfg} shows the DFG for $N = 6$: a chain of 12 operations in which every
+operation needs the previous result. ASAP and ALAP schedules are therefore identical,
+there is no mobility, and the critical path is the whole chain. Speed can only come
+from pipelining, not from parallel operations inside one evaluation.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth,height=0.3\textheight,keepaspectratio]{figures/horner_poly_dfg.pdf}
+  \caption{DFG of Horner's method, $N = 6$}
+  \label{fig:dfg}
+\end{figure}
+
+\Cref{tab:variants} compares the realizations considered ($m$, $a$: delay of one fmul
+and one fadd). Variant D was chosen: it delivers one result per cycle at a short clock
+period, and A and C are special cases of it, so the generator covers all three with one
+structure. The parent (Newton's method needs each result before the next step) can
+thus pick a shallow pipeline. Estrin's scheme~\cite{estrin} would roughly halve the
+latency, but needs two more multipliers and rounds differently from the Horner model.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Realization variants for $N = 6$}
+  \label{tab:variants}
+  \begin{tabularx}{\textwidth}{@{}lccccX@{}}
+    \toprule
+    Variant & fmul & fadd & Latency & Throughput & Period \\
+    \midrule
+    A: combinational & 6 & 6 & 0 & 1/cycle & $6m + 6a$ \\
+    B: 1 fmul + 1 fadd shared, FSM & 1 & 1 & 12 & 1/12 cycles & $\max(m, a)$ \\
+    C: one register per step & 6 & 6 & 6 & 1/cycle & $m + a$ \\
+    \textbf{D: cuts inside the operators} & 6 & 6 & 30 & 1/cycle & $\approx (m + a)/5$ \\
+    E: Estrin, pipelined & 8 & 6 & shorter & 1/cycle & as D \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Operators and cut points}
+\label{sec:cuts}
+
+Each Horner step consists of one \sig{fp\_mul} and one \sig{fp\_add}, split into phases
+with an optional pipeline register (cut) after each phase (\cref{fig:ops}):
+\begin{itemize}
+  \item \sig{fp\_mul}: \sig{MP} (unpack, sign, exponent sum, two $24 \times 12$-bit
+        partial products) $|$\sig{PP}$|$ \sig{MS} (48-bit product sum) $|$\sig{PROD}$|$
+        \sig{MR} (normalize, round, special select) $|$\sig{MOUT}$|$;
+  \item \sig{fp\_add}: \sig{AS} (unpack, compare, swap, align with sticky)
+        $|$\sig{ALIGN}$|$ \sig{AA} (add/subtract) $|$\sig{SUM}$|$ \sig{AN} (leading zero
+        count, normalize) $|$\sig{NORM}$|$ \sig{AR} (round, special select)
+        $|$\sig{AOUT}$|$.
+\end{itemize}
+Both operators (\cref{lst:fpmul,lst:fpadd}) contain only instances. Each cut is a \sig{pipeline\_register} instance that is either a register or a wire
+(parameters \sig{REG\_PP} \dots\ \sig{REG\_AOUT}). The default enables
+\sig{PP}, \sig{PROD} in the multiplier ($S_M = 2$) and \sig{ALIGN}, \sig{SUM}, \sig{AOUT}
+in the adder ($S_A = 3$), giving the five stages
+\texttt{[MP] [MS] [MR+AS] [AA] [AN+AR]} per step and
+$L = N (S_M + S_A) = 30$ cycles. This cut choice is an estimate (the multiplier is the
+largest block, then the shifters) and is to be checked by synthesis
+(\cref{sec:synthesis}).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth,height=0.45\textheight,keepaspectratio]{figures/horner_poly_ops_dfg.pdf}
+  \caption{Phases of one Horner step and the seven possible cut points}
+  \label{fig:ops}
+\end{figure}
+
+\section{Pipeline register transfers}
+\label{sec:rt}
+
+Since there is no FSM, the register transfers are described per pipeline stage
+instead of per state (\cref{fig:pipeline}). Every register loads in every cycle; empty
+slots carry garbage marked by a valid bit of 0. Step $k$ starts $5(k-1)$ cycles after
+\sig{x\_valid}. Because several evaluations are in flight, every step needs its own copy
+of $x$: a \sig{delay\_line} of depth $S_M + S_A = 5$ between consecutive steps carries
+it along.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth,height=0.55\textheight,keepaspectratio]{figures/horner_poly_pipeline.pdf}
+  \caption{Register transfers of Horner step $k$ at the default configuration, with the
+    $x$ and valid side band}
+  \label{fig:pipeline}
+\end{figure}
+
+The flip-flop count follows from the cut contents: \num{285} bits per step $\times 6$,
+plus the $x$ delay line ($5 \cdot 5 \cdot 32 = 800$) and the valid/$x$-invalid shift
+register ($2L = 60$), about \num{2570} flip-flops (estimate from the RTL,
+\sig{doc/design.md}). The $x$ delay line is the price of streaming.
+
+\section{Control}
+\label{sec:control}
+
+The whole control consists of
+\begin{itemize}
+  \item the \sig{valid\_shift\_register}, $L$ stages that carry \sig{x\_valid}, plus a
+        \sig{delay\_line} for the $x$-invalid flag,
+  \item \sig{busy} $=$ \sig{x\_valid} OR any valid bit (\sig{or\_reduce}),
+  \item the output multiplexers \sig{u\_y\_mux} and \sig{u\_overflow\_mux}, which force
+        QNAN and $\mathit{overflow} = 0$ when \sig{invalid} is set.
+\end{itemize}
+Rounding, special values and overflow are data-dependent multiplexers inside the
+operators. There are no states and no branches; the FSM requirement of the course is
+met by the parent module.

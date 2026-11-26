@@ -1,0 +1,56 @@
+// DFG of equation_bisection: start-up and one loop pass. Operation nodes are named after
+// their datapath instance; f(.) = horner_poly6 run (30 cycles, pipelined), fadd = run of
+// the shared pipelined fp_add (3 cycles). Dashed = loop-carried values.
+digraph equation_bisection_dfg {
+  rankdir=TB;
+  node [fontname="Helvetica", fontsize=10];
+  edge [fontname="Helvetica", fontsize=9];
+
+  subgraph cluster_in { label="inputs"; style=dotted;
+    a [shape=invhouse, label="a"]; b [shape=invhouse, label="b"];
+    coef [shape=invhouse, label="a0..a6"]; tol [shape=invhouse, label="tol"];
+    mi [shape=invhouse, label="max_iter"];
+  }
+
+  subgraph cluster_start { label="start-up (f(a) || f(b) in the pipeline)"; style=dashed;
+    fa [shape=box, style=rounded, label="f(a)\nu_horner"];
+    fb [shape=box, style=rounded, label="f(b)\nu_horner"];
+    sgn0 [shape=ellipse, label="sign fa == sign fb\nu_sign_cmp"];
+    z0 [shape=ellipse, label="fa, fb = ±0 ?\nu_y_zero"];
+  }
+  coef -> fa; coef -> fb; a -> fa; b -> fb;
+  fa -> sgn0 [label="sa"]; fb -> sgn0; fa -> z0; fb -> z0;
+
+  subgraph cluster_pass { label="loop pass"; style=dashed;
+    neg [shape=ellipse, label="−A\nu_a_negate"];
+    add1 [shape=box, style=rounded, label="A + B\nu_fp_add"];
+    add2 [shape=box, style=rounded, label="B + (−A)\nu_fp_add"];
+    half [shape=ellipse, label="/2\nu_half"];
+    wcmp [shape=ellipse, label="tol < |d|\nu_width_cmp"];
+    eqa [shape=ellipse, label="m == A\nu_stall_a_cmp"];
+    eqb [shape=ellipse, label="m == B\nu_stall_b_cmp"];
+    icmp [shape=ellipse, label="ITER == MI\nu_iter_max_cmp"];
+    fm [shape=box, style=rounded, label="f(m)\nu_horner"];
+    sgn [shape=ellipse, label="sign fm == sa\nu_sign_cmp"];
+    zm [shape=ellipse, label="fm = ±0 ?\nu_y_zero"];
+    inc [shape=ellipse, label="+1\nu_iter_counter"];
+    selA [shape=trapezium, label="A' = same ? m : A\nu_a_mux"];
+    selB [shape=trapezium, label="B' = same ? B : m\nu_b_mux"];
+  }
+  A [shape=box, label="A"]; B [shape=box, label="B"]; IT [shape=box, label="ITER"];
+  a -> A; b -> B; sgn0 -> A [style=invis];
+  A -> add1; B -> add1; A -> neg -> add2; B -> add2;
+  add1 -> half [label="s"]; half -> eqa [label="m"]; half -> eqb; A -> eqa; B -> eqb;
+  add2 -> wcmp [label="d"]; tol -> wcmp;
+  IT -> icmp; mi -> icmp;
+  half -> fm; coef -> fm;
+  fm -> sgn; sgn0 -> sgn [label="sa", style=dotted]; fm -> zm;
+  sgn -> selA; sgn -> selB; half -> selA; half -> selB; A -> selA; B -> selB;
+  IT -> inc;
+  selA -> A [style=dashed, label="A'"]; selB -> B [style=dashed, label="B'"];
+  inc -> IT [style=dashed];
+
+  root [shape=house, label="root, status, iters"];
+  half -> root; wcmp -> root [label="converged"]; eqa -> root [label="stalled"];
+  eqb -> root; icmp -> root [label="maxiter"]; zm -> root [label="exact"]; z0 -> root;
+}
