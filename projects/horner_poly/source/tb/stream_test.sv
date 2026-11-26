@@ -2,9 +2,9 @@
 // streaming: one x per cycle with shared coefficients (stream set), full throughput per group,\n// then the same vectors with random idle cycles between the inputs (+seed=<n>)
 module stream_test;
   `include "tb_utils.svh"
-  `include "horner_poly_params.svh"   // generated: N, E, M, W, L, QNAN
+  `include "horner_poly_params.svh"   // generated: N, E, M, W, L, QNAN, `TB_SDF
 
-  localparam PERIOD = 10;           // same as create_clock in syn/sdc/horner_poly.sdc
+  localparam PERIOD = 10;           // see create_clock in syn/genout/<variant>/sdc/horner_poly.sdc
   reg          clk = 0;
   reg          rst = 0;
   reg          x_valid = 0;
@@ -23,7 +23,7 @@ module stream_test;
   always #(PERIOD/2) clk = ~clk;
 
 `ifdef SDF
-  initial $sdf_annotate("../lay/results/horner_poly.sdf", dut);
+  initial $sdf_annotate(`TB_SDF, dut);   // generated: lay/genout/<variant>/results/
 `endif
 
   // watchdog: a hanging test fails instead of running forever

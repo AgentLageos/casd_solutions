@@ -38,24 +38,40 @@ Ports: `clk`, `rst` (async, active low), `x_valid`, `x[W-1:0]`, `a0`..`aN[W-1:0]
 python/            horner_poly_ref.py (reference model), gen_vectors.py
 gen/               generate (wrapper) + horner_poly_generator.py
 source/rtl/        hand-written building blocks
-source/rtl/genout/ generated RTL for the chosen degree (never edited by hand)
-source/tb/         tb_utils.svh and one self-checking <x>_test.sv per test
-sim/               ncverilog run dir (Makefile, rtl.f, gate.f, lay.f), genout/
-sim/verilator/     local verilator flow (not sent to the cluster)
-syn/               Design Compiler run dir (timing/area of the generated instance)
-lay/               Innovus run dir (optional for a submodule)
+source/rtl/genout/ generated RTL per variant: horner_poly<N>/ (never edited by hand)
+source/tb/         tb_utils.svh and one self-checking <x>_test.sv per test, generated includes in genout/<variant>/
+sim/genout/        ncverilog run dir per variant: Makefile, rtl.f, gate.f, lay.f, inputs/, results/, waves/
+sim/verilator/     Makefile (configs over several variants), genout/<variant>/ local verilator run dir (not sent to the cluster)
+syn/scripts/       shared dc_shell scripts; syn/genout/<variant>/: Makefile, design.tcl, sdc/
+lay/scripts/       shared innovus scripts, one per step; lay/genout/<variant>/: Makefile, design.tcl, pins.tcl, sdc/
 doc/               design.md, log.md, dfg/, rts/ (not sent to the cluster)
+```
+
+Every directory named `genout` holds generator output, don't edit it by hand. A variant is
+`horner_poly<N>` (N = degree): `gen/generate --degree N` writes its RTL, testbench includes
+and a complete run dir in every flow (`gen/write_flows.py`), so several variants live side
+by side. The tools run inside the run dir and write everything there (logs, `WORK/`,
+`results/`, `reports/`, `dbs/`, `cov_work/`, ...):
+
+```sh
+gen/generate --degree 3                       # writes the variant horner_poly3
+make -C sim/verilator/genout/horner_poly3 regress   # local verilator
+make -C sim/genout/horner_poly3 regress       # ncverilog (cluster)
+make -C syn/genout/horner_poly3 syn           # dc_shell, netlist in results/
+make -C lay/genout/horner_poly3 lay           # innovus, reads syn/genout/horner_poly3/results/
+make -C sim/genout/horner_poly3 regress_gate regress_lay
 ```
 
 ## Verification
 
-Vectors: `make -C sim vectors` runs `python/gen_vectors.py` (fixed seed 2026, `ARGS="--runs N --seed S"`
+Vectors: `make vectors` in `sim/genout/<variant>/` runs `python/gen_vectors.py` (fixed seed 2026, `ARGS="--runs N --seed S"`
 for more/other random vectors); degree and format come from the generated
-`source/rtl/genout/horner_poly_config.vh`. Expected `{invalid, overflow, y}` come from
+`source/rtl/genout/horner_poly<N>/horner_poly_config.vh`. Expected `{invalid, overflow, y}` come from
 `horner_bit` of the reference model.
 
 The tests are independent of the degree and the pipeline depth: `gen/generate` also writes
-`source/tb/genout/horner_poly_params.svh` (N, E, M, W, L) and `horner_poly_dut.svh` (the DUT
+`source/tb/genout/horner_poly<N>/horner_poly_params.svh` (N, E, M, W, L, the SDF path
+`` `TB_SDF ``) and `horner_poly_dut.svh` (the DUT
 instance with `a0..aN`). The shared helper `source/tb/horner_poly_tb.svh` has a **scoreboard
 monitor** that runs in every test and every cycle:
 
@@ -79,7 +95,8 @@ the input and waits until the pipeline has drained (protocol: coefficients stabl
 All tests use only the ports, so all of them also run on the synthesized and post-layout
 netlists (`GATE_TESTS` = all). `make -C sim/verilator configs` runs the whole regression for
 six more generated configurations (combinational 0/0, 1/1, 3/4, degree 1, degree 3 binary16,
-degree 8 bfloat16 1/2) and generates the default again.
+degree 8 bfloat16 1/2); afterwards it removes the variants it created (all their genout dirs) and generates the
+existing ones again with the defaults. A missing or empty vector set is a fatal error.
 
 ## Status
 

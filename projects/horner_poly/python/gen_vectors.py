@@ -5,7 +5,7 @@ Usage: gen_vectors.py --out <dir> [--seed S] [--runs R] [--config VH]
                       [--degree N] [--exp-bits E] [--man-bits M]
 
 Degree and format must match the generated RTL. They are read from the config header
-written by gen/generate (--config, default source/rtl/genout/horner_poly_config.vh);
+written by gen/generate (--config, default source/rtl/genout/horner_poly6/horner_poly_config.vh);
 --degree/--exp-bits/--man-bits override it (without a header: 6/8/23). For every vector set <t> three files are written into <dir>,
 one hex word per line ($readmemh-friendly), W = 1+E+M bits:
   <t>_in.hex   N+2 lines per vector: x, a_0, a_1, ..., a_N   (W bits each)
@@ -215,7 +215,7 @@ def write(out, name, vecs, n, f):
 
 
 DEFAULT_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "source", "rtl",
-                              "genout", "horner_poly_config.vh")
+                              "genout", f"horner_poly{ref.DEGREE}", "horner_poly_config.vh")
 
 
 def read_config(path):

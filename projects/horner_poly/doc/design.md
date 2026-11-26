@@ -83,7 +83,7 @@ Generated top `horner_poly` (name changeable with `--name`), N = 6, W = 32:
 | `invalid` | out | 1 | x or some a_k is Inf/NaN |
 | `busy` | out | 1 | an evaluation is in flight (any valid bit in the pipeline) |
 
-The generator also writes `source/rtl/genout/horner_poly_config.vh` with `` `define ``s
+The generator also writes `source/rtl/genout/horner_poly<N>/horner_poly_config.vh` with `` `define ``s
 for N, E, M, W and L, plus the same values for the Makefiles and `gen_vectors.py`, so the
 parent module and the testbenches don't hardcode them.
 
@@ -240,7 +240,7 @@ Hand-written, parameterized (`E`, `M`, widths, `REG_*`), one module per file in
 | `fp_mul` | phases MP/MS/MR + cuts `REG_PP/PROD/MOUT` | top, N× |
 | `fp_add` | phases AS/AA/AN/AR + cuts `REG_ALIGN/SUM/NORM/AOUT` | top, N× |
 
-**Generated** (`gen/generate` → `source/rtl/genout/`):
+**Generated** (`gen/generate --degree N` → `source/rtl/genout/horner_poly<N>/`, one dir per variant; the run dirs in `sim/`, `syn/`, `lay/` come from `gen/write_flows.py`):
 
 - `horner_poly.v`: the top for the chosen N and presets. It contains only instances and
   wires: N `fp_mul` + N `fp_add` (`u_step<k>_fmul`, `u_step<k>_fadd`), the x delay line

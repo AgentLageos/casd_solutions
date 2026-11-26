@@ -1,7 +1,7 @@
 puts "Info: Running script [info script]"
 set SCRIPTS_DIR [file dirname [file normalize [info script]]]
 source "${SCRIPTS_DIR}/c35_ams.tcl"
-# design.tcl lives in the run dir syn/ (top name and RTL file list)
+# design.tcl lives in the run dir syn/genout/<design>/ (top name and RTL file list)
 source "./design.tcl"
 source "${SCRIPTS_DIR}/dc_setup_filenames.tcl"
 

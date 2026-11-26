@@ -2,9 +2,9 @@
 // reset: reset values; asynchronous reset with 1, 2, L/2, L-1, L, L+3 inputs in flight and\n// during the drain; afterwards no stale y_valid and the next evaluations are correct
 module reset_test;
   `include "tb_utils.svh"
-  `include "horner_poly_params.svh"   // generated: N, E, M, W, L, QNAN
+  `include "horner_poly_params.svh"   // generated: N, E, M, W, L, QNAN, `TB_SDF
 
-  localparam PERIOD = 10;           // same as create_clock in syn/sdc/horner_poly.sdc
+  localparam PERIOD = 10;           // see create_clock in syn/genout/<variant>/sdc/horner_poly.sdc
   reg          clk = 0;
   reg          rst = 0;
   reg          x_valid = 0;
@@ -23,7 +23,7 @@ module reset_test;
   always #(PERIOD/2) clk = ~clk;
 
 `ifdef SDF
-  initial $sdf_annotate("../lay/results/horner_poly.sdf", dut);
+  initial $sdf_annotate(`TB_SDF, dut);   // generated: lay/genout/<variant>/results/
 `endif
 
   // watchdog: a hanging test fails instead of running forever

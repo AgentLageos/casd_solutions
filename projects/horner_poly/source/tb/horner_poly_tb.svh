@@ -100,18 +100,21 @@ always @(posedge clk) begin : monitor
   end
 end
 
-// reads genout/inputs/<set>_{in,exp,cnt}.hex; the file name is built in a reg vector
+// reads inputs/<set>_{in,exp,cnt}.hex relative to the run dir sim/genout/<variant>/; the file name is built in a reg vector
 // because ncverilog 15.20 rejects string variables as $readmemh file names
 task automatic load_vectors(input string set);
   reg [8*256-1:0] fname;
   begin
-    $sformat(fname, "genout/inputs/%s_cnt.hex", set);
+    $sformat(fname, "inputs/%s_cnt.hex", set);
+    v_cnt[0] = 'x;
     $readmemh(fname, v_cnt);
+    // a missing or empty vector set must not pass with zero checks
+    if ($isunknown(v_cnt[0]) || v_cnt[0] == 0) $fatal(1, "%0s: no vectors, run make vectors", fname);
     nvec = v_cnt[0];
     if (nvec > MAXV) $fatal(1, "%s: %0d vectors, MAXV = %0d", set, nvec, MAXV);
-    $sformat(fname, "genout/inputs/%s_in.hex", set);
+    $sformat(fname, "inputs/%s_in.hex", set);
     $readmemh(fname, v_in);
-    $sformat(fname, "genout/inputs/%s_exp.hex", set);
+    $sformat(fname, "inputs/%s_exp.hex", set);
     $readmemh(fname, v_exp);
     cur_set = set;
   end

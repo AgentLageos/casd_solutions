@@ -1,37 +1,38 @@
 __pycache__/
 .lcp_state.json
-# simulation (ncverilog / xcelium / verilator)
-sim/genout/results/
-sim/genout/waves/
-sim/logs/
-sim/INCA_libs/
-sim/xcelium.d/
-sim/waves.shm/
-sim/.simvision/
-sim/*.log
-sim/*.history
-sim/*.key
-sim/cov_work/
-sim/cov_report.txt
-sim/verilator/obj_dir/
-sim/verilator/cov/
-sim/verilator/*.log
-# dc_shell
-syn/WORK/
-syn/*.log
-syn/*.svf
-syn/alib-*/
-syn/reports/
-syn/results/
-# innovus
-lay/logs/
-lay/stamps/
-lay/dbs/
-lay/reports/
-lay/results/
-lay/timingReports/
-lay/*.log*
-lay/*.cmd*
+# ncverilog / xcelium outputs in sim/genout/<variant>
+sim/genout/**/results/
+sim/genout/**/waves/
+sim/genout/**/logs/
+sim/genout/**/INCA_libs/
+sim/genout/**/xcelium.d/
+sim/genout/**/waves.shm/
+sim/genout/**/.simvision/
+sim/genout/**/*.log
+sim/genout/**/*.history
+sim/genout/**/*.key
+sim/genout/**/cov_work/
+sim/genout/**/cov_report.txt
+# verilator outputs in sim/verilator/genout/<variant>
+sim/verilator/genout/**/obj_dir/
+sim/verilator/genout/**/logs/
+sim/verilator/genout/**/cov/
+# dc_shell outputs in syn/genout/<variant>
+syn/genout/**/WORK/
+syn/genout/**/*.log
+syn/genout/**/*.svf
+syn/genout/**/alib-*/
+syn/genout/**/reports/
+syn/genout/**/results/
+# innovus outputs in lay/genout/<variant>
+lay/genout/**/logs/
+lay/genout/**/stamps/
+lay/genout/**/dbs/
+lay/genout/**/reports/
+lay/genout/**/results/
+lay/genout/**/timingReports/
+lay/genout/**/*.log*
+lay/genout/**/*.cmd*
 # LaTeX build output of the report (circuit-design-report skill), rebuilt by make;
 # the compiled PDF itself is tracked
 report/build/*

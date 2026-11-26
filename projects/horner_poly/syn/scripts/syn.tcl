@@ -1,6 +1,6 @@
 set DESIGN $env(DESIGN)
 
-#scripts are sourced relative to this file, dc_shell runs in syn/
+#scripts are sourced relative to this file, dc_shell runs in syn/genout/<design>/
 set SCRIPTS_DIR [file dirname [file normalize [info script]]]
 source "${SCRIPTS_DIR}/dc_setup.tcl"
 

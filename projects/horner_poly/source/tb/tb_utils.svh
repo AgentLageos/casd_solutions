@@ -76,7 +76,7 @@ task automatic tb_dump(input string test_name);
   reg [8*256-1:0] fname;
   begin
     if ($test$plusargs("trace")) begin
-      $sformat(fname, "genout/waves/%s.vcd", test_name);
+      $sformat(fname, "waves/%s.vcd", test_name);
       $dumpfile(fname);
       $dumpvars;
     end

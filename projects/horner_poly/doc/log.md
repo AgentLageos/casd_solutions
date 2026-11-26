@@ -183,3 +183,21 @@
   re-run with the new vectors (they passed the run before). The default configuration was generated again afterwards
   (`gen/generate`, `make -C sim vectors`); with it `corner_test` passes with the 75-vector corner set (83 checks).
 - **Open:** re-run `make -C sim/verilator configs` once (≈ 3 min) to cover the new corner vectors in all configurations.
+
+## 2026-11-25 genout per variant, run dirs like ~/proj/casd
+
+- **Decision (user):** same structure as `~/proj/casd`: a variant `horner_poly<N>` gets a generated, self-contained run
+  dir in every flow, the tools run inside it, only the shared `syn/scripts`, `lay/scripts` stay at the top.
+  `gen/write_flows.py` writes `sim/genout/<v>/` (Makefile, rtl.f, gate.f, lay.f), `sim/verilator/genout/<v>/`
+  (Makefile), `syn/genout/<v>/` (Makefile, design.tcl, sdc/), `lay/genout/<v>/` (Makefile, design.tcl, pins.tcl with
+  the real port list, sdc/). Removed: `sim/Makefile`, `sim/*.f`, `syn/Makefile`, `syn/design.tcl`, `syn/sdc/`,
+  `lay/Makefile`, `lay/design.tcl`, `lay/pins.tcl`. `sim/verilator/Makefile` keeps only `configs`. The hand-written
+  RTL list moved from `sim/rtl.f` to `RTL_LEAVES` in `gen/write_flows.py`. The tests read `inputs/`, write `waves/`
+  relative to the run dir; the generated params define `` `TB_SDF ``.
+- **Bug (test gap):** a missing vector set passed silently (`$readmemh` of a missing file left `nvec` X, 0 vectors run,
+  `TEST PASSED` from the remaining checks) — found when the vector path was wrong during this change — fix:
+  `load_vectors` stops with `$fatal` if the count is X or 0. Checked by running `basic_test` without `inputs/`.
+- **Result:** verilator lint clean; regress 6/6 PASS (basic 24, corner 83, random 610, stream 1173, protocol 114,
+  reset 108 checks); full `make -C sim/verilator configs` 6/6 configurations PASS, temporary variants 1, 3, 8 removed
+  from all genout dirs. `make -n` of the ncverilog/dc_shell/innovus targets and tclsh loading of the generated
+  `design.tcl` files resolve all paths. Not run on the cluster yet.

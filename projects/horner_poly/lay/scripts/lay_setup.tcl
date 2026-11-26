@@ -1,11 +1,11 @@
 puts "Info: Running script [info script]"
 ###############################################################################
-# sourced by every step, innovus runs inside lay/,
+# sourced by every step, innovus runs inside the run dir lay/genout/<design>/,
 # so dbs/, reports/ and results/ are created there
 ###############################################################################
 set SCRIPTS_DIR [file dirname [file normalize [info script]]]
 source "${SCRIPTS_DIR}/c35_ams.tcl"
-# design.tcl lives in the run dir lay/ (top name, netlist, SDC, pin file)
+# design.tcl lives in the run dir (top name, netlist, SDC, pin file)
 source "./design.tcl"
 
 # prefix of all output files, design.tcl sets it to tell variants with the same top
