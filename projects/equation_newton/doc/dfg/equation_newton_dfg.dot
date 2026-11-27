@@ -1,0 +1,51 @@
+// DFG of equation_newton: derivative coefficients (once) and one loop pass. Operation nodes
+// are named after their datapath instance; f(.) / f'(.) = horner_poly6 run (30 cycles), fmul /
+// fadd = run of the pipelined library blocks (2 / 3 cycles), div = sequential divider
+// (27 cycles). Dashed = loop-carried values.
+digraph equation_newton_dfg {
+  rankdir=TB;
+  node [fontname="Helvetica", fontsize=10];
+  edge [fontname="Helvetica", fontsize=9];
+
+  subgraph cluster_in { label="inputs"; style=dotted;
+    coef [shape=invhouse, label="a0..a6"]; x0 [shape=invhouse, label="x0"];
+    tol [shape=invhouse, label="tol"]; bound [shape=invhouse, label="bound"];
+    mi [shape=invhouse, label="max_iter"];
+  }
+
+  subgraph cluster_der { label="once per run: f' coefficients (6 fmul, pipelined)"; style=dashed;
+    kmul [shape=box, style=rounded, label="k · a_k, k = 1..6\nu_fp_mul (+ u_k_rom)"];
+    dovf [shape=ellipse, label="overflow ?\nu_dovf_register"];
+  }
+  coef -> kmul; kmul -> dovf;
+
+  subgraph cluster_pass { label="loop pass"; style=dashed;
+    bcmp [shape=ellipse, label="|x| > |bound|\nu_bound_cmp"];
+    fx [shape=box, style=rounded, label="f(x)\nu_horner (C)"];
+    dfx [shape=box, style=rounded, label="f'(x)\nu_horner (D)"];
+    fz [shape=ellipse, label="f = ±0 ?\nu_f_zero"];
+    imax [shape=ellipse, label="it == max_iter\nu_iter_max_cmp"];
+    dfz [shape=ellipse, label="f' = ±0 ?\nu_df_zero"];
+    div [shape=box, style=rounded, label="q = f / f'\nu_div_step, u_div_round"];
+    neg [shape=ellipse, label="−q\nu_q_negate"];
+    sub [shape=box, style=rounded, label="xn = x + (−q)\nu_fp_add"];
+    scmp [shape=ellipse, label="|q| > |tol|\nu_step_cmp"];
+    eqx [shape=ellipse, label="xn == x\nu_stall_x_cmp"];
+    eqxp [shape=ellipse, label="xn == xp\nu_stall_xp_cmp"];
+    inc [shape=ellipse, label="it + 1\nu_iter_counter"];
+  }
+  x [shape=box, label="X"]; xp [shape=box, label="XP"]; it [shape=box, label="ITER"];
+  x0 -> x; x0 -> xp [label="init"];
+  bound -> bcmp; x -> bcmp;
+  coef -> fx; x -> fx; kmul -> dfx [label="D0..D5"]; x -> dfx;
+  fx -> fz; it -> imax; mi -> imax;
+  dfx -> dfz;
+  fx -> div [label="f"]; dfx -> div [label="f'"];
+  div -> neg; neg -> sub; x -> sub;
+  div -> scmp; tol -> scmp;
+  sub -> eqx; x -> eqx; sub -> eqxp; xp -> eqxp;
+  it -> inc;
+  sub -> x [style=dashed, label="x ← xn"];
+  x -> xp [style=dashed, label="xp ← x"];
+  inc -> it [style=dashed];
+}

@@ -1,0 +1,66 @@
+// RT sequences of equation_newton: one box per state (register transfers, ← = load at the
+// end of the cycle), diamonds = branch conditions. Same states and transitions as
+// doc/fsm/equation_newton_fsm.dot and the table in doc/design.md section 8.
+digraph equation_newton_rts {
+  rankdir=TB;
+  node [shape=box, fontname="Helvetica", fontsize=9];
+  edge [fontname="Helvetica", fontsize=8];
+
+  S_IDLE [label=<<b>S_IDLE</b><br/>STEP ← 0<br/>INV ← 0>];
+  b_start [shape=diamond, label="start"];
+  S_LOAD [label=<<b>S_LOAD</b><br/>if din_valid: C[STEP] / X / TOL / BOUND / MI ← din<br/>if din_valid: INV ← INV ∨ special(din)  (words 0..9)<br/>if din_valid: STEP ← STEP + 1>];
+  b_load [shape=diamond, label="din_valid &\nword_last"];
+  S_CHECK [label=<<b>S_CHECK</b><br/>STEP ← 0, ITER ← 0<br/>XP ← X, DOVF ← 0, COEF_SEL ← 0<br/>EXIT ← EX_INVALID>];
+  b_inv [shape=diamond, label="inv"];
+  S_DERIV [label=<<b>S_DERIV</b><br/>DA ← C[STEP+1], KR ← STEP, STEP ← STEP + 1<br/>if STEP ≥ 3: D[STEP−3] ← p, DOVF ← DOVF ∨ ovf(p)>];
+  b_der [shape=diamond, label="der_last"];
+  S_DER_CHECK [label=<<b>S_DER_CHECK</b><br/>EXIT ← EX_OVERFLOW>];
+  b_dovf [shape=diamond, label="dovf"];
+
+  S_IDLE -> b_start; b_start -> S_LOAD [label="1"]; b_start -> S_IDLE [label="0"];
+  S_LOAD -> b_load; b_load -> S_CHECK [label="1"]; b_load -> S_LOAD [label="0"];
+  S_CHECK -> b_inv; b_inv -> S_RESULT [label="1"]; b_inv -> S_DERIV [label="0"];
+  S_DERIV -> b_der; b_der -> S_DER_CHECK [label="1"]; b_der -> S_DERIV [label="0"];
+  S_DER_CHECK -> b_dovf; b_dovf -> S_RESULT [label="1"]; b_dovf -> S_BOUND_CHECK [label="0"];
+
+  subgraph cluster_loop { label="Newton loop, 98 cycles per pass"; style=dashed;
+    S_BOUND_CHECK [label=<<b>S_BOUND_CHECK</b><br/>EXIT ← EX_DIVERGED>];
+    b_div [shape=diamond, label="BOUND < |X|"];
+    S_F_ISSUE [label=<<b>S_F_ISSUE</b><br/>horner: x_valid (X, coefficients C)>];
+    S_F_WAIT [label=<<b>S_F_WAIT</b><br/>F ← {overflow, y}>];
+    b_fy [shape=diamond, label="y_valid"];
+    S_F_CHECK [label=<<b>S_F_CHECK</b><br/>COEF_SEL ← 1<br/>EXIT ← f_ovf ? EX_OVERFLOW : f_zero ? EX_EXACT : EX_MAXITER>];
+    b_f [shape=diamond, label="f_ovf ∨ f_zero\n∨ ITER == MI"];
+    S_DF_ISSUE [label=<<b>S_DF_ISSUE</b><br/>horner: x_valid (X, coefficients D)>];
+    S_DF_WAIT [label=<<b>S_DF_WAIT</b><br/>DF ← {overflow, y}>];
+    b_dfy [shape=diamond, label="y_valid"];
+    S_DF_CHECK [label=<<b>S_DF_CHECK</b><br/>COEF_SEL ← 0<br/>EXIT ← df_ovf ? EX_OVERFLOW : EX_DERIVZERO>];
+    b_df [shape=diamond, label="df_ovf ∨ df_zero"];
+    S_DIV_INIT [label=<<b>S_DIV_INIT</b><br/>REM ← lt ? 2·m_f : m_f, LT ← lt<br/>QS ← 0, STEP ← 0>];
+    S_DIV_STEP [label=<<b>S_DIV_STEP</b><br/>REM ← (ge ? REM − m_d : REM)·2<br/>QS ← {QS, ge}, STEP ← STEP + 1>];
+    b_dl [shape=diamond, label="div_last"];
+    S_DIV_ROUND [label=<<b>S_DIV_ROUND</b><br/>Q ← {overflow, round(QS, |REM)}>];
+    S_DIV_CHECK [label=<<b>S_DIV_CHECK</b><br/>EXIT ← EX_OVERFLOW<br/>(fp_add: align X − Q)>];
+    b_q [shape=diamond, label="q_ovf"];
+    S_SUB_SUM [label=<<b>S_SUB_SUM</b><br/>(fp_add: sum)>];
+    S_SUB_ROUND [label=<<b>S_SUB_ROUND</b><br/>(fp_add: normalize, round)>];
+    S_SUB_CHECK [label=<<b>S_SUB_CHECK</b><br/>EXIT ← EX_OVERFLOW>];
+    b_s [shape=diamond, label="s_ovf"];
+    S_UPDATE [label=<<b>S_UPDATE</b><br/>SF ← {TOL &lt; |Q|, s == X, s == XP}<br/>XP ← X, X ← s, ITER ← ITER + 1>];
+    S_STEP_CHECK [label=<<b>S_STEP_CHECK</b><br/>EXIT ← big_step ? EX_STALL : EX_CONV>];
+    b_step [shape=diamond, label="!big_step ∨\neq_x ∨ eq_xp"];
+  }
+  S_BOUND_CHECK -> b_div; b_div -> S_RESULT [label="1"]; b_div -> S_F_ISSUE [label="0"];
+  S_F_ISSUE -> S_F_WAIT -> b_fy; b_fy -> S_F_CHECK [label="1"]; b_fy -> S_F_WAIT [label="0"];
+  S_F_CHECK -> b_f; b_f -> S_RESULT [label="1"]; b_f -> S_DF_ISSUE [label="0"];
+  S_DF_ISSUE -> S_DF_WAIT -> b_dfy; b_dfy -> S_DF_CHECK [label="1"]; b_dfy -> S_DF_WAIT [label="0"];
+  S_DF_CHECK -> b_df; b_df -> S_RESULT [label="1"]; b_df -> S_DIV_INIT [label="0"];
+  S_DIV_INIT -> S_DIV_STEP -> b_dl; b_dl -> S_DIV_ROUND [label="1"]; b_dl -> S_DIV_STEP [label="0"];
+  S_DIV_ROUND -> S_DIV_CHECK -> b_q; b_q -> S_RESULT [label="1"]; b_q -> S_SUB_SUM [label="0"];
+  S_SUB_SUM -> S_SUB_ROUND -> S_SUB_CHECK -> b_s; b_s -> S_RESULT [label="1"]; b_s -> S_UPDATE [label="0"];
+  S_UPDATE -> S_STEP_CHECK -> b_step; b_step -> S_RESULT [label="1"]; b_step -> S_BOUND_CHECK [label="0"];
+
+  S_RESULT [label=<<b>S_RESULT</b><br/>R ← EXIT[2] ? QNAN : X<br/>ST ← one-hot(EXIT)>];
+  S_DONE [label=<<b>S_DONE</b><br/>done = 1>];
+  S_RESULT -> S_DONE -> S_IDLE;
+}

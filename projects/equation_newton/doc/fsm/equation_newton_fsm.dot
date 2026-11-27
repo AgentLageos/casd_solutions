@@ -1,0 +1,57 @@
+// FSM of equation_newton, 23 states, binary encoded (5 bit), 37 transitions. Edge labels
+// "→ EX_*" = exit code written into EXIT by the check state; S_RESULT writes root/status from it.
+digraph equation_newton_fsm {
+  rankdir=TB;
+  node [shape=ellipse, fontname="Helvetica", fontsize=10];
+  edge [fontname="Helvetica", fontsize=8];
+
+  S_IDLE -> S_IDLE [label="!start"];
+  S_IDLE -> S_LOAD [label="start"];
+  S_LOAD -> S_LOAD [label="!(din_valid & word_last)"];
+  S_LOAD -> S_CHECK [label="din_valid & word_last"];
+  S_CHECK -> S_RESULT [label="inv\n→ EX_INVALID"];
+  S_CHECK -> S_DERIV [label="!inv"];
+
+  subgraph cluster_deriv { label="derivative coefficients k·a_k (once, fp_mul pipelined)"; style=dashed;
+    S_DERIV; S_DER_CHECK;
+  }
+  S_DERIV -> S_DERIV [label="!der_last"];
+  S_DERIV -> S_DER_CHECK [label="der_last"];
+  S_DER_CHECK -> S_RESULT [label="dovf\n→ EX_OVERFLOW"];
+  S_DER_CHECK -> S_BOUND_CHECK [label="!dovf"];
+
+  subgraph cluster_loop { label="Newton loop, 98 cycles per pass"; style=dashed;
+    subgraph cluster_f { label="f(x)"; style=dotted; S_F_ISSUE; S_F_WAIT; S_F_CHECK; }
+    subgraph cluster_df { label="f'(x)"; style=dotted; S_DF_ISSUE; S_DF_WAIT; S_DF_CHECK; }
+    subgraph cluster_div { label="q = f / f' (radix-2 divider)"; style=dotted; S_DIV_INIT; S_DIV_STEP; S_DIV_ROUND; S_DIV_CHECK; }
+    subgraph cluster_sub { label="x − q (fp_add)"; style=dotted; S_SUB_SUM; S_SUB_ROUND; S_SUB_CHECK; }
+    S_BOUND_CHECK; S_UPDATE; S_STEP_CHECK;
+  }
+  S_BOUND_CHECK -> S_RESULT [label="diverged\n→ EX_DIVERGED"];
+  S_BOUND_CHECK -> S_F_ISSUE [label="!diverged"];
+  S_F_ISSUE -> S_F_WAIT;
+  S_F_WAIT -> S_F_WAIT [label="!y_valid"];
+  S_F_WAIT -> S_F_CHECK [label="y_valid"];
+  S_F_CHECK -> S_RESULT [label="f_ovf | f_zero | iter_max\n→ EX_OVERFLOW / EX_EXACT / EX_MAXITER"];
+  S_F_CHECK -> S_DF_ISSUE [label="else"];
+  S_DF_ISSUE -> S_DF_WAIT;
+  S_DF_WAIT -> S_DF_WAIT [label="!y_valid"];
+  S_DF_WAIT -> S_DF_CHECK [label="y_valid"];
+  S_DF_CHECK -> S_RESULT [label="df_ovf | df_zero\n→ EX_OVERFLOW / EX_DERIVZERO"];
+  S_DF_CHECK -> S_DIV_INIT [label="else"];
+  S_DIV_INIT -> S_DIV_STEP;
+  S_DIV_STEP -> S_DIV_STEP [label="!div_last"];
+  S_DIV_STEP -> S_DIV_ROUND [label="div_last"];
+  S_DIV_ROUND -> S_DIV_CHECK;
+  S_DIV_CHECK -> S_RESULT [label="q_ovf\n→ EX_OVERFLOW"];
+  S_DIV_CHECK -> S_SUB_SUM [label="!q_ovf"];
+  S_SUB_SUM -> S_SUB_ROUND -> S_SUB_CHECK;
+  S_SUB_CHECK -> S_RESULT [label="s_ovf\n→ EX_OVERFLOW"];
+  S_SUB_CHECK -> S_UPDATE [label="!s_ovf"];
+  S_UPDATE -> S_STEP_CHECK;
+  S_STEP_CHECK -> S_RESULT [label="!big_step | eq_x | eq_xp\n→ EX_CONV / EX_STALL"];
+  S_STEP_CHECK -> S_BOUND_CHECK [label="else"];
+
+  S_RESULT -> S_DONE;
+  S_DONE -> S_IDLE;
+}

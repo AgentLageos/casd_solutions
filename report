@@ -1,64 +1,64 @@
-Algorithmus
+Algorithm
 
-    Beschreibung des Algorithmus
-    Definition des Entwurfsziels (üblicherweise: geringe Fläche, hohe Verarbeitungsgeschwindigkeit)
-    Referenzimplementierung in Software
-    Speicherbelegung für Ein- und Ausgabe
-    Verwendetes Zahlenformat
-    Wertebereichs- und Genauigkeitsbetrachtungen
-    Abbruch- und Fehlerkriterien
+    Description of the algorithm
+    Definition of the design goal (usually: small area, high processing speed)
+    Reference implementation in software
+    Memory layout for input and output
+    Number format used
+    Value range and precision considerations
+    Termination and error criteria
 
-Theoretische Vorbereitung
+Theoretical Preparation
 
-    Datenflussgraph (DFG)
-        verschiedene Schedulingvarianten (z.B. ASAP, ALAP, Pipelining)
-        Auswahl einer Realisierungsmöglichkeit (unter Berücksichtigung des Entwurfsziels)
-    Architektur des Datenpfades (Erstellung mittels vorgefertigter Baublöcke)
-    Register-Transfer-Folgen (RT-Folgen)
-    FSM-Zustandsgraph und -Zustandskodierung
+    Data flow graph (DFG)
+        different scheduling variants (e.g. ASAP, ALAP, pipelining)
+        selection of one implementation option (taking the design goal into account)
+    Datapath architecture (built from predefined building blocks)
+    Register transfer sequences (RT sequences)
+    FSM state graph and state encoding
 
-Implementierung
+Implementation
 
-    Schaltplan des Datenpfades
-    Verhaltensbeschreibung der FSM und der Steuerlogik in Verilog
-    Schaltplan der Gesamtschaltung
-    Simulation und Verifikation der FSM und der Steuerlogik zusammen mit dem Datenpfad
-        Verifikationsabdeckung bezüglich Wertebereichs, Verzweigungen, ... durch Testcases
-        Vor Layoutimplementierung: Simulation von Verhaltensbeschreibung von Datenpfad und dessen Steuerlogik und FSM
-        Später: P&R-Netzliste der Gesamtschaltung
-    Schaltungs- und Layoutsynthese der Gesamtschaltung
-        Analyse und Auswertung zu Constraints,
-        kritischen Timingpfaden,
-        Fläche,
-        Utilization
+    Schematic of the datapath
+    Behavioral description of the FSM and the control logic in Verilog
+    Schematic of the complete circuit
+    Simulation and verification of the FSM and the control logic together with the datapath
+        Verification coverage with respect to value range, branches, ... through test cases
+        Before layout implementation: simulation of the behavioral description of the datapath and its control logic and FSM
+        Later: P&R netlist of the complete circuit
+    Logic and layout synthesis of the complete circuit
+        Analysis and evaluation of constraints,
+        critical timing paths,
+        area,
+        utilization
 
-Allgemein
+General
 
-Vorgaben für die Implementierung:
+Implementation requirements:
 
-    Implementierung entsprechend der Lehrveranstaltung als Datenpfad mit FSM und Steuerlogik.
-    Mindestanforderungen an die Komplexität der FSM:
-        mindestens 16 Zustände,
-        mindestens 1 Verzweigung.
+    Implementation as taught in the course: a datapath with FSM and control logic.
+    Minimum requirements for the complexity of the FSM:
+        at least 16 states,
+        at least 1 branch.
 
-Inhaltlich:
+Content:
 
-    Umsetzung und Optimierung im Kontext des gewählten Entwurfsziels
-    Verifikation: Wie wurde sichergestellt, dass die Implementierung korrekt funktioniert?
-    Konsistente und nachvollziehbare Benennung von z.B. States in DFG, RT-Folgen, Verilog-Beschreibung.
+    Realization and optimization in the context of the chosen design goal
+    Verification: How was it ensured that the implementation works correctly?
+    Consistent and traceable naming of e.g. states in the DFG, RT sequences, and Verilog description.
 
-Schriftliche Arbeit:
+Written report:
 
-    Sprache: Deutsch oder Englisch
-    Qualität der schriftlichen Darstellung (verständlich, nachvollziehbar, ...)
-    Belegform:
-        Deckblatt
-        Inhaltsverzeichnis
-        Einleitung
-        Quellenangaben
-        Literaturverzeichnis
-        Zusammenfassung und Auswertung
-    Screenshots der Designtools (z.B. relevante Waveforms, finales Layout)
-    Immer mit Erläuterungen (Was ist zu sehen?).
-    "Interessante" Aspekte erläutern (z.B. kritisches Timing, Verzweigungen der FSM, ...)
-    Unkommentierter Quelltext als Referenz (z.B. FSM, Steuerlogik) in den Anhang der Arbeit
+    Language: German or English
+    Quality of the written presentation (understandable, traceable, ...)
+    Report format:
+        Cover page
+        Table of contents
+        Introduction
+        Citations
+        Bibliography
+        Summary and evaluation
+    Screenshots of the design tools (e.g. relevant waveforms, final layout)
+    Always with explanations (What can be seen?).
+    Explain "interesting" aspects (e.g. critical timing, branches of the FSM, ...)
+    Uncommented source code as reference (e.g. FSM, control logic) in the appendix of the report
