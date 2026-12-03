@@ -1,0 +1,63 @@
+\chapter{RT Graph}
+\label{ch:rtgraph}
+
+\Cref{fig:rts} is the register transfer graph of \cref{sec:rts}: boxes are the states
+with their register transfers, diamonds the branch conditions. It contains the same
+transfers and transitions as \cref{tab:rts}, without the control signals. Because the
+graph is long, it is split into two halves (left: from \sig{S\_IDLE} to the $f$
+evaluation, right: from the $f$ evaluation to \sig{S\_DONE}).
+
+\begin{figure}[p]
+  \centering
+  \begin{minipage}[t]{0.49\textwidth}
+    \centering
+    \includegraphics[height=0.88\textheight, width=\textwidth, keepaspectratio,
+      trim=0 1480 0 0, clip]{figures/equation_newton_rts.pdf}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\textwidth}
+    \centering
+    \includegraphics[height=0.88\textheight, width=\textwidth, keepaspectratio,
+      trim=0 0 0 1520, clip]{figures/equation_newton_rts.pdf}
+  \end{minipage}
+  \caption{RT graph (\sig{doc/rts/equation\_newton\_rts.dot}), upper half left, lower
+    half right}
+  \label{fig:rts}
+\end{figure}
+
+\chapter{Source Code}
+\label{ch:source}
+
+\section{Top level}
+\codefile{code/equation_newton.v}{Top level \sig{equation\_newton.v} (instances only)}{lst:top}
+
+\section{FSM and control logic}
+\codefile{code/equation_newton_state_handler.v}{State register and next-state logic
+  \sig{equation\_newton\_state\_handler.v}}{lst:state}
+\codefile{code/equation_newton_control_decoder.v}{Control decoder
+  \sig{equation\_newton\_control\_decoder.v}}{lst:ctrl}
+\codefile{code/equation_newton_exit_encoder.v}{Exit encoder
+  \sig{equation\_newton\_exit\_encoder.v}}{lst:exit}
+\codefile{code/status_decoder.v}{Status decoder \sig{status\_decoder.v}}{lst:status}
+\codefile{code/load_decoder.v}{Load decoder \sig{load\_decoder.v}}{lst:load}
+\codefile{code/deriv_write_decoder.v}{Derivative write decoder
+  \sig{deriv\_write\_decoder.v}}{lst:derivdec}
+
+\section{Datapath building blocks}
+\codefile{code/coef_storage.v}{Coefficient storage \sig{coef\_storage.v}}{lst:coef}
+\codefile{code/k_rom.v}{Constant ROM \sig{k\_rom.v}}{lst:krom}
+\codefile{code/div_step.v}{Divider step \sig{div\_step.v}}{lst:divstep}
+\codefile{code/fp_div_sign_exp.v}{Quotient sign and exponent
+  \sig{fp\_div\_sign\_exp.v}}{lst:divexp}
+
+\section{Constraints}
+\codefilelang{Tcl}{code/equation_newton.sdc}{Timing constraints
+  \sig{equation\_newton.sdc}}{lst:sdc}
+
+\section{Verification}
+\codefile{code/equation_newton_tb.svh}{Testbench helpers and monitor
+  \sig{equation\_newton\_tb.svh}}{lst:tb}
+\codefile{code/branch_test.sv}{Branch test \sig{branch\_test.sv}}{lst:branchtest}
+
+\section{Reference model}
+\codefilelang{Python}{code/equation_newton_ref.py}{Python reference model
+  \sig{equation\_newton\_ref.py}}{lst:ref}

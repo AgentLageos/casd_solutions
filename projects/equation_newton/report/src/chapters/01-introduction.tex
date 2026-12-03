@@ -1,0 +1,52 @@
+\chapter{Introduction}
+\label{ch:introduction}
+
+Finding the zeros of a function is one of the basic tasks of numerical computing.
+For a differentiable $f$, Newton's method~\cite{stoer} improves an estimate $x_k$ of a
+root by intersecting the tangent at $x_k$ with the $x$ axis:
+\begin{equation}
+  x_{k+1} = x_k - \frac{f(x_k)}{f'(x_k)} .
+  \label{eq:newton}
+\end{equation}
+Near a simple root the number of correct digits roughly doubles with every step
+(quadratic convergence), so a few iterations reach full floating-point precision.
+Far from a root, at a horizontal tangent or at a multiple root, the method may diverge,
+oscillate or converge only linearly, so a hardware implementation needs a set of stop
+and error criteria in addition to the iteration itself.
+
+This report describes \sig{equation\_newton}, a digital circuit that applies
+\cref{eq:newton} to a polynomial of degree six,
+\begin{equation}
+  f(x) = a_6 x^6 + a_5 x^5 + \dots + a_1 x + a_0 ,
+  \label{eq:poly}
+\end{equation}
+in IEEE~754 binary32~\cite{ieee754}. The host loads the seven coefficients, a start
+value $x_0$, a tolerance, a divergence bound and an iteration limit; the circuit
+returns a root, the number of iterations and a status that says why the iteration
+ended. It is implemented as taught in the course: a datapath of predefined building
+blocks controlled by an FSM with control logic. The course requires an FSM with at
+least 16 states and at least one branch; the FSM of \sig{equation\_newton} has
+23 states and branches in 14 of them (\cref{sec:fsm}).
+
+\paragraph{Design goal.} The goal is \textbf{balanced} between area and speed. Both
+$f(x)$ and $f'(x)$ are evaluated by the existing library module
+\sig{horner\_poly6}, a pipelined Horner evaluator with six floating-point multipliers
+and six adders and a latency of 30 cycles. This module dominates the area and its
+pipeline stages set the clock period; the Newton logic around it must stay small and
+must not lengthen the critical path. From this goal follow the main decisions: a single
+\sig{horner\_poly6} instance used alternately for $f$ and $f'$, derivative
+coefficients computed once on chip with one shared multiplier, and a sequential
+divider that produces one quotient bit per cycle (\cref{sec:goal,sec:scheduling}).
+
+\paragraph{Structure.} \Cref{ch:algorithm} defines the algorithm, the reference model,
+the interface and memory layout, the number format and the stop and error criteria.
+\Cref{ch:theory} develops the data flow graph, compares scheduling variants and
+derives the datapath, the register transfer sequences and the FSM.
+\Cref{ch:implementation} describes the Verilog description, the verification and the
+logic and layout synthesis, and \cref{ch:summary} evaluates the result against the
+design goal. The source code of the FSM, the control logic and the top level is listed
+in the appendix.
+
+\authornote{Add the course name, the supervisor (\texttt{\textbackslash supervisor},
+\texttt{\textbackslash chair} in \texttt{main.tex}) and, if required, a citation of the
+lecture notes for the datapath/FSM design method.}

@@ -1,0 +1,351 @@
+\chapter{Algorithm}
+\label{ch:algorithm}
+
+\section{Newton's method on a polynomial}
+\label{sec:algorithm}
+
+The circuit iterates \cref{eq:newton} on the polynomial \cref{eq:poly}. Both $f(x_k)$
+and $f'(x_k)$ are polynomials in $x_k$ and are evaluated with Horner's
+scheme~\cite{higham}. The derivative has the coefficients
+\begin{equation}
+  f'(x) = \sum_{k=1}^{6} k\,a_k\,x^{k-1} = \sum_{j=0}^{5} d_j\,x^{j},
+  \qquad d_{k-1} = k \cdot a_k ,
+  \label{eq:deriv}
+\end{equation}
+so $f'$ is again a polynomial of the same form with $d_6 = 0$, and the same Horner
+evaluator can compute it once the coefficient set is switched. The $d_j$ do not depend
+on $x$; they are computed once per run, right after loading.
+
+\Cref{alg:newton} is the bit-accurate algorithm that the hardware implements. Every
+arithmetic operation is a binary32 operation with a single rounding; the comparisons
+are on bit patterns.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}{0.92\textwidth}
+\begin{lstlisting}[language={}, numbers=none, basicstyle=\ttfamily\footnotesize,
+                   caption={Bit-accurate Newton iteration (\sig{newton\_bit} in the
+                   reference model, design document section~1)}, label={alg:newton}]
+invalid = any of a0..a6, x0, tol, bound is Inf/NaN           -> INVALID
+d[k-1] = k * a_k, k = 1..6 (fmul), d6 = 0     overflow       -> OVERFLOW
+x = x0, xp = x0, it = 0
+loop:
+    |x| > |bound|                                            -> DIVERGED
+    fx  = f(x)               overflow -> OVERFLOW; fx = +-0  -> root x, EXACT
+    it == max_iter                                           -> root x, MAXITER
+    dfx = f'(x)              overflow -> OVERFLOW; dfx = +-0 -> DERIVZERO
+    q   = fx / dfx           (RNE)     overflow              -> OVERFLOW
+    xn  = x - q              (RNE)     overflow              -> OVERFLOW
+    it  = it + 1
+    |q| <= |tol|                                             -> root xn, CONVERGED
+    xn == x or xn == xp                                      -> root xn, STALLED
+    xp = x, x = xn
+\end{lstlisting}
+\end{minipage}
+\end{figure}
+
+The order of the tests inside a pass follows the data dependencies and the cost:
+the bound test needs only $x$; $f(x)$ is evaluated first because three of the ends
+(exact root, overflow of $f$, iteration limit) depend on $f(x)$ alone and then skip the
+derivative and the division. The iteration limit is tested after $f(x)$, so an exact
+root found in the last allowed iterate is still reported as \emph{exact}.
+
+\section{Design goal}
+\label{sec:goal}
+
+The design goal is \textbf{balanced}. The library module \sig{horner\_poly6} is the
+large and the slow part of the circuit: its six multipliers and six adders dominate the
+area, its pipeline stages (two per multiplier, three per adder, target \SI{10}{\nano
+\second}) set the clock period, and its latency of 30 cycles per evaluation dominates
+every iteration, which needs two evaluations. Hence:
+\begin{itemize}
+  \item \textbf{One Horner instance, $f$ then $f'$.} The coefficient ports of
+    \sig{horner\_poly6} must stay stable while it is busy, so $f(x)$ and $f'(x)$ cannot
+    be in flight together. $f(x)$ is issued, its result awaited, the coefficient set
+    is switched and $f'(x)$ is issued. A second instance would halve the evaluation
+    time but double the dominant area.
+  \item \textbf{The Newton logic must not set the clock.} Every operator around Horner
+    is either a library block with the same pipeline stages (\sig{fp\_mul} for
+    $k\,a_k$, \sig{fp\_add} for $x - q$) or a short sequential step (radix-2 divider: one
+    25-bit subtraction per cycle). All operands come from registers.
+  \item \textbf{Derivative coefficients once per run}, pipelined through one
+    \sig{fp\_mul} (9 cycles) and stored in a second coefficient register set, so $f'$
+    costs no extra work per iteration.
+  \item \textbf{Small sequential divider}~\cite{ercegovac}: restoring division of the
+    significands, one quotient bit per cycle. A faster divider would shorten an
+    iteration by at most \SI{25}{\percent}; the Horner waits ($2 \times 31$ of
+    98 cycles) remain.
+  \item \textbf{Cheap checks}: $|x| > |bound|$ and $|q| > |tol|$ are 31-bit unsigned
+    compares of the magnitude bits, the stall checks are 32-bit equality compares, and
+    $f = \pm 0$ is \enquote{exponent field zero}. No floating-point comparator is needed.
+\end{itemize}
+
+\section{Reference implementation in software}
+\label{sec:refmodel}
+
+The Python model \sig{python/equation\_newton\_ref.py} is the behavioral reference of
+the design (\cref{lst:ref} in the appendix). It imports the bit-accurate
+floating-point operations (\sig{fmul}, \sig{fadd}, \sig{horner\_bit},
+\sig{round\_pack}) from the reference model of \sig{horner\_poly}, so the library
+module and this design share one definition of the arithmetic. It provides:
+\begin{itemize}
+  \item \sig{newton\_bit}: the bit-accurate algorithm of \cref{alg:newton}; it returns
+    \sig{root}, \sig{status} and \sig{iters} exactly as the hardware does.
+  \item \sig{fdiv}: the division $q = f/f'$, rounded to nearest even from the exact
+    quotient. A restoring division with 25 quotient bits plus a sticky bit delivers
+    exactly the information this rounding needs, so the hardware divider matches the
+    model bit for bit. \sig{fdiv} was checked against float64 division rounded to
+    float32 (correctly rounded since $53 \ge 2 \cdot 24 + 2$) on \num{196830} random
+    normal pairs without a mismatch.
+  \item \sig{newton\_ideal}: the same iteration in exact rational arithmetic rounded to
+    200 bits, as the ideal reference; \sig{true\_root\_near} refines a result to the
+    root of the (rounded-coefficient) polynomial it belongs to.
+  \item \sig{newton\_cycles}: the exact latency of the FSM for every way a run can end
+    (\cref{tab:latency}).
+\end{itemize}
+\sig{python/gen\_vectors.py} uses the model to write the test vectors: per vector the
+eleven load words, the expected \sig{\{iters, status, root\}} and the expected latency.
+The testbenches compare the hardware against these files bit-exactly
+(\cref{sec:verification}).
+
+\Cref{tab:examples} shows a selection of the 25 reference examples (all of them form
+\sig{basic\_test}). They illustrate every way a run can end.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Reference examples of \sig{newton\_bit} (\texttt{python3
+    python/equation\_newton\_ref.py}); bound $= $ largest float, \sig{max\_iter} $= 255$
+    unless stated}
+  \label{tab:examples}
+  \small
+  \begin{tabularx}{\textwidth}{@{}Xllr@{}}
+    \toprule
+    Polynomial, start value, tol & root & status & iters \\
+    \midrule
+    $x^2 - 2$, $x_0 = 1$, tol $10^{-6}$ & \texttt{3fb504f3} (1.41421354) & converged & 5 \\
+    $x^2 - 2$, $x_0 = 1$, tol 0 & \texttt{3fb504f3} & stalled & 5 \\
+    $x^3 - x - 2$, $x_0 = 1.5$, tol $10^{-6}$ & \texttt{3fc2bc92} (1.52137971) & converged & 3 \\
+    $x^3 - x - 2$, $x_0 = -3$, tol $10^{-6}$ & \texttt{3fc2bc92} & exact & 30 \\
+    $(x-1)(x-2)(x-3)$, $x_0 = 10$ & \texttt{40400000} (3) & exact & 9 \\
+    $x^6 - 1$, $x_0 = 2$, tol 0 & \texttt{3f800000} (1) & exact & 8 \\
+    $(x-1)^2$, $x_0 = 2$, tol $10^{-6}$ (double root) & \texttt{3f800400} (1.00012207) & exact & 13 \\
+    $x^3 - 2x + 2$, $x_0 = 0$ (cycle $0 \leftrightarrow 1$) & \texttt{00000000} & stalled & 2 \\
+    $x^2 - 2$, $x_0 = 0$ (horizontal tangent) & QNAN & derivzero & 0 \\
+    $x^2 - 2$, $x_0 = 10^{-3}$, bound 100 & QNAN & diverged & 1 \\
+    $x^2 + 1$ (no real root) & \texttt{c0ad602a} & maxiter & 255 \\
+    $x_0 = $ NaN & QNAN & invalid & 0 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+For $x^2 - 2$ from 1 the iterates are $1 \to 1.5 \to 1.41666663 \to 1.41421568 \to
+1.41421354$; the result is \num{0.203} ulp from $\sqrt{2}$, and the ideal model needs
+the same five steps. The double root of $(x-1)^2$ shows the limit of the method:
+convergence is only linear, and the iteration stops where the \emph{rounded} $f$ becomes
+zero, \num{1020} ulp away from the true root.
+
+\section{Interface and memory layout}
+\label{sec:interface}
+
+\Cref{tab:ports} lists the ports. The circuit has 37 input and 50 output pins.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ports of \sig{equation\_newton}}
+  \label{tab:ports}
+  \small
+  \begin{tabularx}{\textwidth}{@{}lllX@{}}
+    \toprule
+    Port & Dir & Width & Meaning \\
+    \midrule
+    \sig{clk} & in & 1 & clock, rising edge \\
+    \sig{rst} & in & 1 & asynchronous reset, active low \\
+    \sig{start} & in & 1 & starts a run; sampled only in \sig{S\_IDLE} \\
+    \sig{din} & in & 32 & load word, taken in \sig{S\_LOAD} when \sig{din\_valid} $= 1$ \\
+    \sig{din\_valid} & in & 1 & load strobe; the host may pause between words \\
+    \sig{root} & out & 32 & result (binary32), QNAN \texttt{7fc00000} on an error \\
+    \sig{status} & out & 8 & one-hot: 0 converged, 1 exact, 2 maxiter, 3 stalled,
+      4 derivzero, 5 diverged, 6 invalid, 7 overflow \\
+    \sig{iters} & out & 8 & number of Newton updates \\
+    \sig{done} & out & 1 & 1 for one cycle (\sig{S\_DONE}); \sig{root}, \sig{status},
+      \sig{iters} are valid from this cycle until the next run writes them \\
+    \sig{busy} & out & 1 & 1 in every state except \sig{S\_IDLE} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Input memory layout.} The host raises \sig{start} for one cycle while
+\sig{busy} $= 0$ and then delivers eleven 32-bit words with \sig{din\_valid} $= 1$ in
+the fixed order
+\[
+  a_0,\ a_1,\ \dots,\ a_6,\ x_0,\ tol,\ bound,\ max\_iter .
+\]
+Word $i$ is written to the register selected by the step counter \sig{STEP} $= i$, so
+the word index is the address of the input memory. \sig{din\_valid} may be low between
+words; the FSM then waits in \sig{S\_LOAD}. Of the last word only the low 8 bits are
+used. \enquote{No bound} is expressed by \texttt{7f7fffff} (largest finite float),
+since $+\infty$ is an invalid input. A serial interface was chosen over a parallel one,
+which would need about 350 input pins.
+
+\paragraph{Output.} \sig{root}, \sig{status} and \sig{iters} are parallel registered
+outputs; \sig{done} marks the cycle from which they are valid. The output memory is
+thus a 48-bit result word $\{\text{iters}, \text{status}, \text{root}\}$, which is also
+the format of the expected values in the test vectors.
+
+\paragraph{Internal registers.} \Cref{tab:registers} is the storage of the design
+outside \sig{horner\_poly6} and the pipeline registers inside \sig{fp\_mul} and
+\sig{fp\_add}: 802 flip-flops, counted from the RTL.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Registers of the datapath and the FSM (design document section~3)}
+  \label{tab:registers}
+  \small
+  \begin{tabularx}{\textwidth}{@{}lrX@{}}
+    \toprule
+    Register & Bits & Contents \\
+    \midrule
+    \sig{C0..C6} (\sig{u\_coef\_storage}) & 224 & coefficients of $f$ \\
+    \sig{D0..D5} (\sig{u\_deriv\_storage}) & 192 & coefficients $k\,a_k$ of $f'$ ($d_6 = 0$ is a constant) \\
+    \sig{X}, \sig{XP} & 64 & current and previous iterate ($x_0$ after loading) \\
+    \sig{TOL}, \sig{BOUND} & 62 & $|tol|$, $|bound|$ (31 magnitude bits each) \\
+    \sig{MI} & 8 & \sig{max\_iter} \\
+    \sig{DA}, \sig{KR} & 35 & \sig{fp\_mul} operand $a_k$ and index $k-1$ \\
+    \sig{F}, \sig{DF} & 66 & $f(x)$, $f'(x)$ with the Horner overflow flag \\
+    \sig{LT} & 1 & $m_f < m_d$ (normalization of the quotient) \\
+    \sig{REM}, \sig{QS} & 50 & divider remainder, quotient bits (shift register) \\
+    \sig{Q} & 33 & rounded quotient with overflow flag \\
+    \sig{STEP} & 5 & shared step counter: load word, derivative step, divider step \\
+    \sig{ITER} & 8 & iteration counter $=$ \sig{iters} \\
+    \sig{INV}, \sig{DOVF}, \sig{COEF\_SEL} & 3 & invalid input seen; a $k\,a_k$ overflowed; Horner coefficient set \\
+    \sig{SF}, \sig{EXIT} & 6 & step flags \sig{\{big\_step, eq\_x, eq\_xp\}}; exit code \\
+    \sig{R}, \sig{ST} & 40 & \sig{root}, \sig{status} outputs \\
+    state & 5 & FSM \\
+    \midrule
+    total & 802 & \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Number format}
+\label{sec:format}
+
+All values are IEEE~754 binary32~\cite{ieee754} (1 sign bit, 8 exponent bits with bias
+127, 23 fraction bits plus a hidden bit), with the simplifications of
+\sig{horner\_poly}: round to nearest, ties to even; denormal inputs and results are
+flushed to $\pm 0$; Inf and NaN are not accepted as inputs. The format is inherited from
+\sig{horner\_poly6}, which evaluates $f$ and $f'$; a fixed-point format at the same
+clock was estimated at about \SI{25}{\percent} fewer cycles per pass, but $x^6$ in Q16.16
+overflows already for $|x| > 5.6$, and the library module could not be reused.
+
+\section{Value range and precision}
+\label{sec:range}
+
+\Cref{tab:range} lists the range of every intermediate value and the register it lives
+in.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Value ranges (design document section~2)}
+  \label{tab:range}
+  \small
+  \begin{tabularx}{\textwidth}{@{}lXl@{}}
+    \toprule
+    Value & Range & Register \\
+    \midrule
+    $a_0..a_6$, $x_0$ & finite binary32 (Inf/NaN $\to$ invalid) & \sig{C0..C6}, \sig{X} \\
+    $tol$, $bound$ & finite, sign ignored, denormal $\hat=$ 0 & \sig{TOL}, \sig{BOUND} \\
+    \sig{max\_iter} & 0 \dots 255 & \sig{MI} \\
+    $d_{k-1} = k\,a_k$ & finite; overflow if $|a_k| > \max/k$; exact for $k = 1, 2, 4$ & \sig{D0..D5} \\
+    $f(x)$, $f'(x)$ & binary32, $\pm\infty$ only after an overflow & \sig{F}, \sig{DF} \\
+    significands $m_f$, $m_d$ & $[2^{23}, 2^{24})$, both non-zero in the divider & -- \\
+    remainder & $[0, 2 m_d) < 2^{25}$ & \sig{REM} (25 bit) \\
+    biased exponent of $q$ & $e_f - e_d + 127 - lt \in [-127, 380]$, 10-bit signed; $\ge 255$ after rounding $\to$ overflow, $\le 0$ $\to$ flushed to $\pm 0$ & \sig{Q} \\
+    $x - q$ & finite, or overflow & \sig{X} \\
+    $x$, $x_p$ & finite; $|x| \le |bound|$ at every evaluation of $f$ & \sig{X}, \sig{XP} \\
+    $it$ & 0 \dots 255 & \sig{ITER} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Rounding.} Every operation rounds once: the $2 \times 12$ roundings of the two
+Horner evaluations, $k\,a_k$ (only for $k = 3, 5, 6$), the division and $x - q$. The
+rounding of $f'$ and of $q$ only changes the speed of convergence; the fixed point of
+the iteration is determined by the rounded $f$ alone. Close to a root the computed
+$f(x)$ is dominated by rounding errors, so its sign is unreliable within a radius that
+can be bounded with the usual Horner error analysis~\cite{higham}:
+\begin{equation}
+  |x_\text{result} - r| \;\le\; 1\,\text{ulp} +
+     \gamma_{12} \frac{\sum_k |a_k|\,|r|^k}{|f'(r)|}
+     \;(+\,tol \text{ if converged}),\qquad
+  \gamma_{12} = \frac{12u}{1 - 12u},\ u = 2^{-24} .
+  \label{eq:errbound}
+\end{equation}
+
+\paragraph{Error statistic of the reference model.} \texttt{python3
+python/equation\_newton\_ref.py 1000} runs 1000 random polynomials $c \prod (x - r_i)$
+with 1 to 6 roots in $[-4, 4]$ and $x_0$ within \SI{30}{\percent} of the root gap around
+one root, per tolerance (\cref{tab:stats}). Every result lies within the bound
+\cref{eq:errbound}; the largest ratio error/bound is \num{0.086}. The median errors of the converged, exact and
+stalled results at tol 0 and $10^{-3}$ are between 0.19 and 0.75 ulp; runs that end by
+the iteration limit or stall at tol $10^{-6}$ (35 of 1000) lie further away (median
+7 to 25 ulp), still within the bound. With far start values ($x_0$ uniform in $[-8, 8]$, tol $10^{-6}$,
+bound $10^6$) 761 runs converge, 216 end exact, 13 stalled and 10 by the iteration limit,
+with \num{8.84} iterations on average.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Statistic of \sig{newton\_bit} over 1000 random cases per tolerance}
+  \label{tab:stats}
+  \small
+  \begin{tabular}{@{}lrrrrrr@{}}
+    \toprule
+    tol & converged & exact & stalled & maxiter & mean iters & max error/bound \\
+    \midrule
+    $10^{-3}$ & 893 & 107 & 0 & 0 & 2.98 & 0.037 \\
+    $10^{-6}$ & 642 & 323 & 18 & 17 & 7.98 & 0.071 \\
+    0 & 0 & 492 & 430 & 78 & 23.62 & 0.086 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The 2-cycle check $x_{k+1} = x_{k-1}$ (\cref{sec:criteria}) was added after this
+statistic showed that, with tol $= 0$, \SI{29}{\percent} of the runs oscillated between
+two neighbouring floats until the iteration limit. With the check, the mean number of
+iterations at tol $= 0$ dropped from \num{75.5} to \num{23.6} without changing the
+root errors.
+
+\section{Termination and error criteria}
+\label{sec:criteria}
+
+\Cref{tab:criteria} lists all ways a run ends. The status is one-hot; the four error
+cases return the QNAN \texttt{7fc00000} as root.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Termination and error criteria (design document section~4)}
+  \label{tab:criteria}
+  \small
+  \begin{tabularx}{\textwidth}{@{}lXl@{}}
+    \toprule
+    Status & Condition & Decided in \\
+    \midrule
+    converged & Newton step $|q| = |f(x_k)/f'(x_k)| \le |tol|$, root $x_{k+1}$ & \sig{S\_STEP\_CHECK} \\
+    exact & $f(x_k) = \pm 0$, root $x_k$ (skips $f'$ and the division) & \sig{S\_F\_CHECK} \\
+    maxiter & \sig{iters} $=$ \sig{max\_iter} after $f(x_k)$, root $x_k$ (a flag, not an error) & \sig{S\_F\_CHECK} \\
+    stalled & $x_{k+1} = x_k$ or $x_{k+1} = x_{k-1}$ (no more progress), root $x_{k+1}$ & \sig{S\_STEP\_CHECK} \\
+    derivzero & $f'(x_k) = \pm 0$ (horizontal tangent) & \sig{S\_DF\_CHECK} \\
+    diverged & $|x_k| > |bound|$ (also for $x_0$) & \sig{S\_BOUND\_CHECK} \\
+    invalid & Inf/NaN in $a_0..a_6$, $x_0$, $tol$ or $bound$ & \sig{S\_CHECK} \\
+    overflow & in $k\,a_k$, $f(x)$, $f'(x)$, $f/f'$ or $x - q$ &
+      \sig{S\_DER\_CHECK} \dots \sig{S\_SUB\_CHECK} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+The step criterion compares the quotient $|q|$ and not the rounded difference
+$|x_{k+1} - x_k|$: both differ only by the rounding of $x - q$, and the quotient is
+available without another adder. The overflow of $x - q$ is checked before the update,
+so \sig{iters} is not incremented in that case, as in the model. A \sig{start} while
+the circuit is busy and \sig{din\_valid} outside \sig{S\_LOAD} are ignored; a reset at
+any time returns to \sig{S\_IDLE} and clears all registers.

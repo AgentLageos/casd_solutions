@@ -1,0 +1,68 @@
+\chapter{Summary and Evaluation}
+\label{ch:summary}
+
+\sig{equation\_newton} computes a root of a degree-6 polynomial with Newton's method
+in IEEE~754 binary32. It is built, as required, from a datapath of predefined
+building blocks and an FSM with control logic. The FSM has 23 states (requirement: at
+least 16) and 37 transitions; 14 states branch (requirement: at least one), among them
+seven check states that end the run with one of eight statuses or continue the
+iteration.
+
+\paragraph{Design goal.} The goal was a balanced design in which the library module
+\sig{horner\_poly6} sets area and clock and the Newton logic stays small. The
+architecture follows this goal consistently:
+\begin{itemize}
+  \item one \sig{horner\_poly6} instance evaluates $f$ and $f'$ one after the other;
+    a second instance would have shortened a pass from 98 to about 66 cycles for
+    roughly twice the dominant area;
+  \item the derivative coefficients are computed once per run on one shared
+    multiplier in 9 cycles;
+  \item the division uses a sequential radix-2 divider with one 25-bit subtraction
+    per cycle, the checks are integer compares on the bit patterns;
+  \item all operators outside Horner are register to register and no longer than a
+    Horner stage.
+\end{itemize}
+The schedule $f$ before $f'$ makes the cheap exits cheap (exact root, overflow,
+iteration limit after 45 instead of 77 cycles in the pass). A typical run of five
+iterations takes about 500 cycles, \SI{5}{\micro\second} at the target clock.
+Whether the target was met is decided by the synthesis and layout results:
+worst slack \clusterval{post-route WNS}{\cref{sec:layout}, \texttt{lay/reports/timing\_final/}},
+area \clusterval{total cell area and share of \sig{u\_horner}}{\cref{sec:synthesis},
+\texttt{syn/reports/equation\_newton.mapped.area.rpt}}.
+\authornote{Evaluate once the numbers are in: is the critical path inside
+\sig{horner\_poly6} as expected, and how large is the Newton datapath relative to
+it?}
+
+\paragraph{Accuracy.} The bit-accurate reference model shows that all results lie
+within the rounding error bound of the Horner evaluation, with a largest ratio of
+\num{0.086} over 3000 random cases and median errors below one ulp. The added 2-cycle
+criterion cut the mean number of iterations at tol $= 0$ from \num{75.5} to
+\num{23.6}.
+
+\paragraph{Verification.} The RTL matches the reference model bit for bit and cycle
+for cycle on 881 checks in six tests; every FSM transition is taken, line coverage is
+605/613 with only unreachable lines left, toggle coverage \SI{98.2}{\percent} with only
+constant bits left, and seven of eight injected faults are detected (the eighth is
+equivalent). The cluster runs (ncverilog, gate level, post-layout with SDF) are
+\clusterval{summary of the cluster regressions}{\cref{sec:verification}}.
+
+\paragraph{Limitations.}
+\begin{itemize}
+  \item Newton's method itself: at multiple roots it converges only linearly and stops
+    where the rounded $f$ vanishes (\num{1020} ulp for $(x-1)^2$); cycles longer than
+    two values or slow divergence end only by \sig{max\_iter} or the bound.
+  \item The format is binary32 with flushed denormals and no Inf/NaN inputs, as in
+    \sig{horner\_poly}.
+  \item The circuit finds one root per run, the one the start value leads to.
+\end{itemize}
+
+\paragraph{Possible improvements.}
+\begin{itemize}
+  \item Evaluating $f$ and $f'$ in one pass ($p = p\,x + a_k$, $dp = dp\,x + p$) would
+    save about 30 cycles per pass, but needs a second multiply-add chain or a changed
+    \sig{horner\_poly}.
+  \item A second Horner instance (about $-\SI{33}{\percent}$ cycles per pass) if speed
+    becomes more important than area.
+  \item A radix-4 divider ($-\SI{12}{\percent}$) only if the divider becomes the
+    bottleneck.
+\end{itemize}

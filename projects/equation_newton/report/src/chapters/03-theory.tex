@@ -1,0 +1,410 @@
+\chapter{Theoretical Preparation}
+\label{ch:theory}
+
+\section{Data flow graph}
+\label{sec:dfg}
+
+\Cref{fig:dfg} shows the data flow graph of the algorithm: the derivative coefficients,
+computed once per run, and one pass of the Newton loop. Operation nodes carry the name
+of the datapath instance that executes them, so the graph can be traced into the RT
+sequences and the Verilog code. $f(\cdot)$ and $f'(\cdot)$ are runs of
+\sig{horner\_poly6} (30 cycles), \sig{fmul}/\sig{fadd} runs of the pipelined library
+blocks (2 and 3 cycles), \sig{div} the sequential divider (27 cycles including
+initialization and rounding). Ellipses are checks and cheap single-cycle operations.
+Dashed edges are the loop-carried values \sig{X}, \sig{XP} and \sig{ITER}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/equation_newton_dfg.pdf}
+  \caption{Data flow graph: derivative coefficients (once per run) and one loop pass
+    (\sig{doc/dfg/equation\_newton\_dfg.dot})}
+  \label{fig:dfg}
+\end{figure}
+
+The graph shows how little parallelism the loop body offers: $f(x)$ and $f'(x)$ are
+independent of each other (both need only $x$), but everything else depends on both,
+in a chain $q = f/f' \to x - q \to$ checks. The checks $|x| > |bound|$ and
+$it = max\_iter$ depend only on loop-carried values and can be placed anywhere before
+the end they decide.
+
+\section{Scheduling variants}
+\label{sec:scheduling}
+
+With $L_H = 30$ (Horner latency), $L_A = 3$ (adder latency) and 27 cycles for the
+divider, the variants of \cref{tab:schedules} were compared. The cycle counts include
+the issue and check cycles of the FSM.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Scheduling variants for one loop pass (design document section~6)}
+  \label{tab:schedules}
+  \small
+  \begin{tabularx}{\textwidth}{@{}Xlrl@{}}
+    \toprule
+    Variant & Horner & Cycles/pass & Extra area \\
+    \midrule
+    ASAP, unlimited resources: $f \parallel f'$ on two Horners, checks at $t = 0$
+      & 2 & $\approx 66$ & $+6$ fmul $+6$ fadd ($\approx +\SI{100}{\percent}$) \\
+    ALAP, unlimited resources: bound/max\_iter checks moved to just before their exits
+      & 2 & $\approx 66$ & as ASAP \\
+    \textbf{Resource-constrained, one Horner, $f$ then $f'$ (chosen)}
+      & 1 & \textbf{98} & -- \\
+    One Horner, $f'$ then $f$ & 1 & 98 & -- \\
+    One Horner, skewed coefficient switch ($f$ and $f'$ back to back)
+      & 1 & $\approx 67$ & select delay line, 7 taps \\
+    Radix-4 divider & 1 & 86 & $\approx +\SI{40}{\percent}$ divider \\
+    Combinational array divider & 1 & 74 & 25 subtracter rows \\
+    Bound check overlapped with the $f$ issue & 1 & 97 & -- \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{ASAP and ALAP.} With unlimited resources, $f$ and $f'$ run in parallel on
+two Horner instances, and a pass takes about 66 cycles. The ALAP schedule has the same
+latency and only shows that the bound and iteration checks have slack: they never
+lengthen the pass. Both need a second \sig{horner\_poly6}, which roughly doubles the area
+for a \SI{33}{\percent} shorter pass, against the balanced design goal.
+
+\paragraph{Resource-constrained schedule (chosen).} With one Horner, the two evaluations
+run one after the other, with a pipeline drain in between (\sig{COEF\_SEL} may only
+change while Horner is empty). Evaluating $f$ first costs the same per pass as $f'$
+first, but the three ends that need only $f(x)$ (exact root, overflow of $f$,
+iteration limit) then skip $f'$ and the division, 59 cycles each time.
+
+\paragraph{Rejected variants.} The \emph{skewed coefficient switch} would issue $f$ and
+$f'$ back to back and delay the coefficient select per Horner stage by the stage
+latency ($-\SI{31}{\percent}$ cycles). It relies on the internal stage timing of the
+generated \sig{horner\_poly6} and breaks its interface contract (coefficients stable
+while busy); a regenerated Horner with other stage counts would fail silently. A
+\emph{radix-4 divider} saves only \SI{12}{\percent}, since the divider is not the
+dominant part; a \emph{combinational divider} would be about 25 subtractions deep and
+set the clock. \emph{Overlapping the bound check} with the $f$ issue saves one cycle,
+but would issue $f$ even for a diverged $x$, and its late result could reach the
+next run.
+
+\paragraph{Derivative coefficients.} The six products $k\,a_k$ are pipelined through
+one \sig{fp\_mul}: one product is issued per cycle, the last leaves the 2-stage
+multiplier three cycles later, 9 cycles in total. A sequential issue-wait-write takes
+18 cycles and saves no hardware; overlapping the products with the load of the last
+words would need a Mealy issue signal gated by \sig{din\_valid} and let the host's
+pauses leak into the schedule. 9 cycles once per run are below \SI{2}{\percent} of a
+typical run.
+
+\paragraph{Resulting latency.} One pass takes
+$P = 2 L_H + N_D + 13 = 98$ cycles, with $N_D = 25$ divider steps. With pass $k$
+starting at $T_k = 11 + P\,k$ (counted from \sig{S\_CHECK}), the latency $C$ up to
+\sig{S\_DONE} depends only on where the run ends (\cref{tab:latency}). The model
+function \sig{newton\_cycles} computes it, and the testbench checks it for every vector.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Latency $C$ from \sig{S\_CHECK} to \sig{S\_DONE}, end in pass $k$}
+  \label{tab:latency}
+  \small
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    End & $C$ & \\
+    \midrule
+    invalid & 2 & \\
+    $k\,a_k$ overflow & 12 & \\
+    diverged & $T_k + 2$ & $= 13 + 98k$ \\
+    $f$ overflow / exact / maxiter & $T_k + L_H + 4$ & $= 45 + 98k$ \\
+    $f'$ overflow / derivzero & $T_k + 2L_H + 6$ & $= 77 + 98k$ \\
+    $q$ overflow & $T_k + 2L_H + N_D + 9$ & $= 105 + 98k$ \\
+    $x - q$ overflow & $T_k + 2L_H + N_D + 12$ & $= 108 + 98k$ \\
+    converged / stalled (\sig{iters} $= k + 1$) & $T_k + 2L_H + N_D + 14$ & $= 110 + 98k$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Examples: $x^2 - 2$ from 1 with tol $10^{-6}$ takes $C = 502$ cycles (five iterations);
+$x^3 - x - 2$ from 1.5 takes 306. Over 250 random polynomials the mean is 308 cycles at
+tol $10^{-3}$, 958 at tol $10^{-6}$ and \num{2000} at tol 0; the upper bound is
+$11 + 98 \cdot 255 + 34 = \num{25035}$ cycles. At the target clock of
+\SI{10}{\nano\second}, a typical run with five iterations takes about
+\SI{5}{\micro\second}.
+
+\section{Datapath architecture}
+\label{sec:datapath}
+
+The datapath is built from predefined building blocks. The floating-point blocks
+(\sig{fp\_mul}, \sig{fp\_add}, \sig{fp\_unpack}, \sig{fp\_round},
+\sig{fp\_is\_special}) and the generic blocks \sig{addsub}, \sig{mux2}, \sig{cmp\_lt},
+\sig{or\_reduce} come from the \sig{horner\_poly} library together with
+\sig{horner\_poly6} itself; registers, counters, comparators against constants,
+decoders and the small divider blocks are written in this project
+(\sig{source/rtl/}). \Cref{fig:datapath} groups the instances by function, and
+\cref{tab:datapath} lists the main ones.
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+      blk/.style={draw, rounded corners=2pt, align=center, font=\scriptsize,
+                  minimum height=1.0cm, text width=3.1cm, fill=white},
+      reg/.style={blk, fill=blue!6},
+      big/.style={blk, fill=orange!10, minimum height=1.3cm},
+      ctl/.style={blk, fill=green!7},
+      io/.style={font=\scriptsize\ttfamily},
+      >={Stealth[length=2mm]}, every edge/.style={draw, ->},
+      lbl/.style={font=\tiny\ttfamily, fill=white, inner sep=1pt}]
+    % column 1: load
+    \node[io] (din) at (0, 8.2) {din[31:0], din\_valid};
+    \node[ctl] (load) at (0, 6.8) {\textbf{Load}\\u\_load\_decoder\\u\_din\_special, INV};
+    \node[reg] (cst) at (0, 4.6) {\textbf{C0..C6}\\u\_coef\_storage};
+    \node[reg] (par) at (0, 2.4) {\textbf{TOL, BOUND, MI}\\u\_tol/bound/mi\_register};
+    % column 2: derivative
+    \node[blk] (der) at (4.2, 6.8) {\textbf{Derivative unit}\\u\_coef\_read\_mux, DA, KR\\u\_k\_rom, u\_fp\_mul};
+    \node[reg] (dst) at (4.2, 4.6) {\textbf{D0..D5}\\u\_deriv\_storage, DOVF};
+    % column 3: horner
+    \node[ctl] (csel) at (8.4, 4.6) {\textbf{COEF\_SEL}\\u\_a0\_mux .. u\_a6\_mux};
+    \node[reg] (x) at (8.4, 6.8) {\textbf{X, XP}\\u\_x\_mux, u\_x/xp\_register};
+    \node[big] (hor) at (8.4, 2.4) {\textbf{u\_horner}\\horner\_poly6, 30 cycles};
+    \node[reg] (fdf) at (8.4, 0.2) {\textbf{F, DF}\\u\_f\_zero, u\_df\_zero};
+    % column 4: divider, x - q
+    \node[blk] (div) at (12.6, 0.2) {\textbf{Divider}\\unpack, u\_sig\_cmp, LT\\REM, u\_div\_step, QS\\u\_div\_round $\to$ \textbf{Q}};
+    \node[blk] (sub) at (12.6, 2.4) {\textbf{x $-$ q}\\u\_q\_negate, u\_fp\_add\\$s = X - Q$};
+    \node[blk] (chk) at (12.6, 4.6) {\textbf{Checks}\\u\_bound\_cmp, u\_step\_cmp\\u\_stall\_x/xp\_cmp $\to$ SF};
+    \node[reg] (it) at (12.6, 6.8) {\textbf{ITER}\\u\_iter\_counter\\u\_iter\_max\_cmp};
+    % column 5: result, FSM
+    \node[ctl] (res) at (16.8, 2.4) {\textbf{Result}\\u\_exit\_encoder, EXIT\\u\_status\_decoder\\u\_r\_mux, R, ST};
+    \node[ctl] (fsm) at (16.8, 6.8) {\textbf{FSM}\\u\_state\_handler\\u\_control\_decoder\\STEP (u\_step\_counter)};
+    \node[io, anchor=west] (out) at (15.25, 0.6) {root, status, iters};
+    \node[io] (outc) at (16.8, 8.2) {done, busy};
+
+    \draw[->] (din) -- (load);
+    \draw[->] (din.west) -- ++(-0.5,0) |- (cst.west);
+    \draw[->] (din.west) ++(-0.5,0) |- (par.west);
+    \draw[->, dashed] (load) -- node[lbl, right] {we} (cst);
+    \draw[->] (din.east) -| node[lbl, pos=0.25] {x0} (x.north);
+    \draw[->] (cst) -- node[lbl, above] {c1..c6} (der);
+    \draw[->] (der) -- node[lbl, right] {p} (dst);
+    \draw[->] ($(cst.east)+(0,-0.3)$) -- ++(0.4,0) -- ++(0,-0.6) -| ($(csel.west)+(-0.2,-0.3)$) -- node[lbl, pos=0, below left] {c0..c6} ($(csel.west)+(0,-0.3)$);
+    \draw[->] (dst) -- node[lbl, above] {d0..d5} (csel);
+    \draw[->] (csel) -- node[lbl, right] {a0..a6} (hor);
+    \draw[->] (x.west) -- ++(-0.45,0) |- node[lbl, pos=0.25, left] {x} (hor.west);
+    \draw[->] (hor) -- node[lbl, right] {y} (fdf);
+    \draw[->] (fdf) -- (div);
+    \draw[->] (div) -- node[lbl, right] {Q} (sub);
+    \draw[->] (sub.west) -- ++(-0.35,0) |- node[lbl, pos=0.2, left] {s} ($(x.east)+(0,0.25)$);
+    \draw[->] ($(x.east)+(0,-0.25)$) -- ++(0.85,0) |- node[lbl, pos=0.3, right] {X} (chk.west);
+    \draw[->] (sub) -- node[lbl, right] {s, Q} (chk);
+    \draw[->] (par.south) -- ++(0,-0.6) -| node[lbl, pos=0.2, above] {TOL, BOUND} ($(chk.east)+(0.45,-0.25)$) -- ($(chk.east)+(0,-0.25)$);
+    \draw[->] ($(chk.east)+(0,0.2)$) -| node[lbl, pos=0.3, above] {SF, diverged} (res.north);
+    \draw[->] (res.south) -- ++(0,-0.6) -- (out.north -| res.south);
+    \draw[->, dashed] (it.east) -- node[lbl, above] {iter\_max} (fsm.west);
+    \draw[->, dashed] (fsm.south) ++(0.8,0) -- node[lbl, right] {control} ($(res.north)+(0.8,0)$);
+    \draw[->] (fsm) -- (outc);
+  \end{tikzpicture}}
+  \caption{Datapath block diagram (instance names as in \sig{equation\_newton.v}).
+    Blue: storage registers, orange: \sig{horner\_poly6}, green: control. The FSM
+    drives the enables and selects of all blocks and reads their status signals; for
+    clarity only some of these connections are drawn (dashed).}
+  \label{fig:datapath}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Main datapath instances (complete list: design document section~7)}
+  \label{tab:datapath}
+  \scriptsize
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    Instance & Module & Function \\
+    \midrule
+    \sig{u\_step\_counter} & \sig{counter} (5) & \sig{STEP}: load word 0..10, derivative step 0..8, divider step 0..24 \\
+    \sig{u\_word/der/div\_last\_cmp} & \sig{eq\_const} & \sig{word\_last} (10), \sig{der\_last} (8), \sig{div\_last} (24) \\
+    \sig{u\_load\_decoder} & \sig{load\_decoder} & write enables of \sig{C0..C6}, \sig{X}, \sig{TOL}, \sig{BOUND}, \sig{MI} from \sig{STEP} when \sig{load} \\
+    \sig{u\_din\_special}, \sig{u\_inv\_register} & \sig{fp\_is\_special}, \sig{sticky\_flag\_register} & \sig{INV}: Inf/NaN seen on words 0..9 \\
+    \sig{u\_coef\_storage} & \sig{coef\_storage} ($N = 7$) & $C_k \leftarrow$ \sig{din} \\
+    \sig{u\_coef\_read\_mux} & \sig{mux8} & $c_{STEP+1} \to$ \sig{DA} \\
+    \sig{u\_k\_rom} & \sig{k\_rom} & \sig{KR} $\to$ constant $1.0 \dots 6.0$ in binary32 \\
+    \sig{u\_fp\_mul} & \sig{fp\_mul} & $p = DA \cdot k$, latency 2 \\
+    \sig{u\_deriv\_write\_decoder} & \sig{deriv\_write\_decoder} & in \sig{S\_DERIV}: write $D_j$ when \sig{STEP} $= j + 3$ \\
+    \sig{u\_deriv\_storage} & \sig{coef\_storage} ($N = 6$) & $D_j \leftarrow p$ \\
+    \sig{u\_coef\_sel\_register} & \sig{dff\_en\_reg} (1) & \sig{COEF\_SEL}: 0 $= f$, 1 $= f'$ \\
+    \sig{u\_a0\_mux} .. \sig{u\_a6\_mux} & \sig{mux2} (32) & Horner $a_k$ = \sig{COEF\_SEL} ? $d_k$ : $c_k$ ($d_6 = 0$) \\
+    \sig{u\_x\_mux}, \sig{u\_x/xp\_register} & \sig{mux2}, \sig{dff\_en\_reg} & \sig{X} $\leftarrow$ \sig{din} / $s$; \sig{XP} $\leftarrow$ \sig{X} \\
+    \sig{u\_horner} & \sig{horner\_poly6} & $y = f(X)$ or $f'(X)$, 30 cycles \\
+    \sig{u\_f/df\_register} & \sig{dff\_en\_reg} (33) & $\{overflow, y\}$ \\
+    \sig{u\_f/df\_zero} & \sig{fp\_is\_zero} & exponent field 0 \\
+    \sig{u\_f/df\_unpack} & \sig{fp\_unpack} & sign, exponent, significand $m_f$, $m_d$ \\
+    \sig{u\_sig\_cmp}, \sig{u\_lt\_register} & \sig{cmp\_lt} (24) & \sig{LT} $= m_f < m_d$ \\
+    \sig{u\_div\_sign\_exp} & \sig{fp\_div\_sign\_exp} & sign $s_f \oplus s_d$, exponent $e_f - e_d + 127 - LT$ \\
+    \sig{u\_rem\_init\_mux}, \sig{u\_rem\_mux} & \sig{mux2} (25) & start remainder $m_f$ or $2 m_f$ / next remainder \\
+    \sig{u\_div\_step} & \sig{div\_step} & \sig{ge} $=$ \sig{REM} $\ge m_d$, \sig{rem\_next} $= 2\,(ge\ ?\ REM - m_d : REM)$ \\
+    \sig{u\_quot\_register} & \sig{shift\_register} (25) & \sig{QS} $\leftarrow \{QS, ge\}$ \\
+    \sig{u\_rem\_nonzero} & \sig{or\_reduce} & sticky $= |REM$ \\
+    \sig{u\_div\_round}, \sig{u\_q\_register} & \sig{fp\_round}, \sig{dff\_en\_reg} (33) & \sig{Q} $= \{overflow, \mathrm{round}(QS, sticky)\}$ \\
+    \sig{u\_q\_negate}, \sig{u\_fp\_add} & \sig{fp\_negate}, \sig{fp\_add} & $s = X + (-Q)$, latency 3 \\
+    \sig{u\_bound\_cmp} & \sig{cmp\_lt} (31) & \sig{diverged} $= BOUND < |X|$ \\
+    \sig{u\_step\_cmp} & \sig{cmp\_lt} (31) & \sig{big\_step} $= TOL < |Q|$ \\
+    \sig{u\_stall\_x/xp\_cmp} & \sig{eq\_cmp} (32) & $s = X$, $s = XP$ \\
+    \sig{u\_step\_flags\_register} & \sig{dff\_en\_reg} (3) & \sig{SF} $= \{big\_step, eq\_x, eq\_xp\}$ \\
+    \sig{u\_iter\_counter}, \sig{u\_iter\_max\_cmp} & \sig{counter} (8), \sig{eq\_cmp} & \sig{ITER} $=$ \sig{iters}, \sig{iter\_max} \\
+    \sig{u\_exit\_encoder}, \sig{u\_exit\_register} & \sig{equation\_newton\_exit\_encoder} & exit code of the active check state $\to$ \sig{EXIT} \\
+    \sig{u\_status\_decoder} & \sig{status\_decoder} & \sig{EXIT} $\to$ one-hot \sig{status}, \sig{r\_sel} $=$ \sig{EXIT[2]} \\
+    \sig{u\_r\_mux}, \sig{u\_r/st\_register} & \sig{mux2}, \sig{dff\_en\_reg} & \sig{R} $=$ \sig{X} or QNAN, \sig{ST} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Divider.} The quotient $q = f/f'$ is computed from the unpacked operands
+(\cref{fig:datapath}, bottom right). \sig{LT} $= m_f < m_d$ selects the start remainder
+$m_f$ or $2 m_f$, so the quotient of the significands lies in $[1, 2)$ and the biased
+exponent is $e_f - e_d + 127 - LT$. 25 restoring steps~\cite{ercegovac} produce 24
+significand bits and a guard bit in \sig{QS}; the remainder gives the sticky bit, and
+the library block \sig{fp\_round} rounds to nearest even and flags overflow and
+underflow. \sig{LT} is a register so that the 24-bit compare is not in series with
+the rounding; \sig{F}, \sig{DF} and \sig{LT} stay stable during the division, so sign
+and exponent need no registers.
+
+\paragraph{$x - q$ and update.} \sig{u\_fp\_add} adds \sig{X} and $-$\sig{Q}
+permanently, without an issue signal: its inputs change only in \sig{S\_DIV\_ROUND} and
+\sig{S\_UPDATE}, so its output $s$ is valid from the fourth cycle after \sig{Q} was
+written until the update. $x_{k+1}$ is never stored separately: \sig{S\_UPDATE}
+registers the step flags $\{TOL < |Q|, s = X, s = XP\}$ and in the same cycle writes
+$X \leftarrow s$ and $XP \leftarrow X$, so the root output is always \sig{X} or QNAN.
+
+\paragraph{Expected critical path.} The clock is expected to be set inside
+\sig{horner\_poly6} (multiplier partial products or the adder alignment stage). Paths of
+the surrounding datapath to watch, all register to register: \sig{COEF\_SEL} $\to$
+$7 \times 32$ coefficient multiplexers (fanout 224) $\to$ Horner adder stage;
+\sig{X}/\sig{Q} $\to$ \sig{fp\_negate} $\to$ \sig{fp\_add} alignment;
+\sig{F}/\sig{DF}/\sig{LT} $\to$ exponent subtraction $\to$ \sig{fp\_round} $\to$
+\sig{Q}; \sig{REM} $\to$ 26-bit subtraction $\to$ mux $\to$ \sig{REM}; \sig{X} $\to$
+31-bit compare $\to$ next-state logic. \sig{DA} is a register so that no coefficient
+multiplexer sits in front of the multiplier. The synthesis results are in
+\cref{sec:synthesis}.
+
+\section{Register transfer sequences}
+\label{sec:rts}
+
+\Cref{tab:rts} gives the register transfers, the active control signals and the next
+state for every state. Notation: $\leftarrow$ is a load at the end of the cycle,
+registers not listed hold their value; $s$ is the output of \sig{u\_fp\_add}, $y$ the
+output of \sig{u\_horner}, $p$ the output of \sig{u\_fp\_mul}. The same transfers and
+transitions are drawn as an RT graph in \cref{fig:rts} in the appendix, where diamonds
+are the branch conditions.
+
+\paragraph{Exit codes.} A run ends in one of eight ways. The check state that decides
+the end writes its exit code into the 3-bit register \sig{EXIT}; then the single state
+\sig{S\_RESULT} writes \sig{R} and \sig{ST} from it through \sig{u\_status\_decoder}.
+The code is the bit index of the status it reports (0 \sig{EX\_CONV}, 1
+\sig{EX\_EXACT}, 2 \sig{EX\_MAXITER}, 3 \sig{EX\_STALL}, 4 \sig{EX\_DERIVZERO},
+5 \sig{EX\_DIVERGED}, 6 \sig{EX\_INVALID}, 7 \sig{EX\_OVERFLOW}), so the status decoder
+is a one-hot decoder, and codes 4..7 are exactly the errors with root QNAN
+(\sig{r\_sel} $=$ \sig{EXIT[2]}). \sig{EXIT} is loaded in every visit of a check state;
+when the run continues, the value is simply overwritten later. Its enable
+\sig{exit\_en} is a function of the state only; the code itself is register data
+chosen by \sig{u\_exit\_encoder} with the same priorities as the next-state logic.
+
+{\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{longtable}{@{}p{0.17\textwidth}p{0.40\textwidth}p{0.17\textwidth}p{0.22\textwidth}@{}}
+  \caption{RT sequences (design document section~8)}\label{tab:rts}\\
+  \toprule
+  State & Register transfers & Control signals & Next state \\
+  \midrule
+  \endfirsthead
+  \toprule
+  State & Register transfers & Control signals & Next state \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \sig{S\_IDLE} & \sig{STEP} $\leftarrow 0$; \sig{INV} $\leftarrow 0$ & \sig{step\_clr, inv\_clr} & \sig{start} ? \sig{S\_LOAD} : \sig{S\_IDLE} \\
+  \sig{S\_LOAD} & if \sig{din\_valid}: \sig{C[STEP]}/\sig{X}/\sig{TOL}/\sig{BOUND}/\sig{MI} $\leftarrow$ \sig{din} (by \sig{STEP}); \sig{INV} $\leftarrow$ \sig{INV} $\lor$ special(\sig{din}) (words 0..9); \sig{STEP} $\leftarrow$ \sig{STEP}$+1$ & \sig{load}, \sig{x\_sel}$=0$, \sig{step\_en} $=$ \sig{din\_valid} & \sig{din\_valid} \& \sig{word\_last} ? \sig{S\_CHECK} : \sig{S\_LOAD} \\
+  \sig{S\_CHECK} & \sig{STEP}, \sig{ITER}, \sig{DOVF}, \sig{COEF\_SEL} $\leftarrow 0$; \sig{XP} $\leftarrow$ \sig{X}; \sig{EXIT} $\leftarrow$ \sig{EX\_INVALID} & \sig{step\_clr, iter\_clr, xp\_en, dovf\_clr, csel\_en, exit\_en} & \sig{inv} ? \sig{S\_RESULT} : \sig{S\_DERIV} \\
+  \sig{S\_DERIV} & \sig{DA} $\leftarrow c$[\sig{STEP}$+1$]; \sig{KR} $\leftarrow$ \sig{STEP}; \sig{STEP} $\leftarrow$ \sig{STEP}$+1$; if \sig{STEP} $\ge 3$: \sig{D[STEP$-$3]} $\leftarrow p$, \sig{DOVF} $\leftarrow$ \sig{DOVF} $\lor$ ovf($p$) & \sig{da\_en, step\_en, der} & \sig{der\_last} ? \sig{S\_DER\_CHECK} : \sig{S\_DERIV} \\
+  \sig{S\_DER\_CHECK} & \sig{EXIT} $\leftarrow$ \sig{EX\_OVERFLOW} & \sig{exit\_en} & \sig{dovf} ? \sig{S\_RESULT} : \sig{S\_BOUND\_CHECK} \\
+  \sig{S\_BOUND\_CHECK} & \sig{EXIT} $\leftarrow$ \sig{EX\_DIVERGED} & \sig{exit\_en} & \sig{diverged} ? \sig{S\_RESULT} : \sig{S\_F\_ISSUE} \\
+  \sig{S\_F\_ISSUE} & Horner issue ($x =$ \sig{X}, coefficients \sig{C}) & \sig{x\_valid} & \sig{S\_F\_WAIT} \\
+  \sig{S\_F\_WAIT} & \sig{F} $\leftarrow \{overflow, y\}$ & \sig{f\_en} & \sig{y\_valid} ? \sig{S\_F\_CHECK} : \sig{S\_F\_WAIT} \\
+  \sig{S\_F\_CHECK} & \sig{COEF\_SEL} $\leftarrow 1$; \sig{EXIT} $\leftarrow$ \sig{f\_ovf} ? \sig{EX\_OVERFLOW} : \sig{f\_zero} ? \sig{EX\_EXACT} : \sig{EX\_MAXITER} & \sig{csel\_en}, \sig{csel\_d}$=1$, \sig{exit\_en} & \sig{f\_ovf} $\lor$ \sig{f\_zero} $\lor$ \sig{iter\_max} ? \sig{S\_RESULT} : \sig{S\_DF\_ISSUE} \\
+  \sig{S\_DF\_ISSUE} & Horner issue ($x =$ \sig{X}, coefficients \sig{D}, 0) & \sig{x\_valid} & \sig{S\_DF\_WAIT} \\
+  \sig{S\_DF\_WAIT} & \sig{DF} $\leftarrow \{overflow, y\}$ & \sig{df\_en} & \sig{y\_valid} ? \sig{S\_DF\_CHECK} : \sig{S\_DF\_WAIT} \\
+  \sig{S\_DF\_CHECK} & \sig{COEF\_SEL} $\leftarrow 0$; \sig{EXIT} $\leftarrow$ \sig{df\_ovf} ? \sig{EX\_OVERFLOW} : \sig{EX\_DERIVZERO} & \sig{csel\_en}, \sig{csel\_d}$=0$, \sig{exit\_en} & \sig{df\_ovf} $\lor$ \sig{df\_zero} ? \sig{S\_RESULT} : \sig{S\_DIV\_INIT} \\
+  \sig{S\_DIV\_INIT} & \sig{REM} $\leftarrow$ \sig{lt} ? $2 m_f$ : $m_f$; \sig{LT} $\leftarrow$ \sig{lt}; \sig{QS} $\leftarrow 0$; \sig{STEP} $\leftarrow 0$ & \sig{rem\_en}, \sig{rem\_sel}$=0$, \sig{lt\_en, qs\_clr, step\_clr} & \sig{S\_DIV\_STEP} \\
+  \sig{S\_DIV\_STEP} & \sig{REM} $\leftarrow$ \sig{rem\_next}; \sig{QS} $\leftarrow \{QS, ge\}$; \sig{STEP} $\leftarrow$ \sig{STEP}$+1$ & \sig{rem\_en}, \sig{rem\_sel}$=1$, \sig{qs\_en, step\_en} & \sig{div\_last} ? \sig{S\_DIV\_ROUND} : \sig{S\_DIV\_STEP} \\
+  \sig{S\_DIV\_ROUND} & \sig{Q} $\leftarrow \{overflow, \mathrm{round}(sign, exp, QS, sticky)\}$ & \sig{q\_en} & \sig{S\_DIV\_CHECK} \\
+  \sig{S\_DIV\_CHECK} & \sig{EXIT} $\leftarrow$ \sig{EX\_OVERFLOW} (\sig{fp\_add}: alignment of $X - Q$) & \sig{exit\_en} & \sig{q\_ovf} ? \sig{S\_RESULT} : \sig{S\_SUB\_SUM} \\
+  \sig{S\_SUB\_SUM} & -- (\sig{fp\_add}: sum) & -- & \sig{S\_SUB\_ROUND} \\
+  \sig{S\_SUB\_ROUND} & -- (\sig{fp\_add}: normalize, round) & -- & \sig{S\_SUB\_CHECK} \\
+  \sig{S\_SUB\_CHECK} & \sig{EXIT} $\leftarrow$ \sig{EX\_OVERFLOW} ($s$ valid) & \sig{exit\_en} & \sig{s\_ovf} ? \sig{S\_RESULT} : \sig{S\_UPDATE} \\
+  \sig{S\_UPDATE} & \sig{SF} $\leftarrow \{TOL < |Q|, s = X, s = XP\}$; \sig{XP} $\leftarrow$ \sig{X}; \sig{X} $\leftarrow s$; \sig{ITER} $\leftarrow$ \sig{ITER}$+1$ & \sig{sf\_en, xp\_en, x\_upd}, \sig{x\_sel}$=1$, \sig{iter\_en} & \sig{S\_STEP\_CHECK} \\
+  \sig{S\_STEP\_CHECK} & \sig{EXIT} $\leftarrow$ \sig{big\_step} ? \sig{EX\_STALL} : \sig{EX\_CONV} & \sig{exit\_en} & $\lnot$\sig{big\_step} $\lor$ \sig{eq\_x} $\lor$ \sig{eq\_xp} ? \sig{S\_RESULT} : \sig{S\_BOUND\_CHECK} \\
+  \sig{S\_RESULT} & \sig{R} $\leftarrow$ \sig{r\_sel} ? QNAN : \sig{X}; \sig{ST} $\leftarrow$ status(\sig{EXIT}) & \sig{r\_en, st\_en} & \sig{S\_DONE} \\
+  \sig{S\_DONE} & -- & \sig{done} & \sig{S\_IDLE} \\
+\end{longtable}
+}
+
+Two details of the sequences are worth pointing out. In \sig{S\_DERIV}, \sig{DA} and
+\sig{KR} are loaded in the cycle with \sig{STEP} $= j$; the product
+$a_{j+1} \cdot (j+1)$ leaves the 2-stage multiplier in the cycle with \sig{STEP}
+$= j + 3$ and is written to $D_j$, so the six products need \sig{STEP} $= 0 \dots 8$, nine
+cycles in a single state. \sig{COEF\_SEL} changes only in \sig{S\_F\_CHECK} and
+\sig{S\_DF\_CHECK}, when Horner is empty (its last result left in the previous cycle),
+which keeps the interface contract of \sig{horner\_poly6}.
+
+\section{FSM state graph and state encoding}
+\label{sec:fsm}
+
+\Cref{fig:fsm} shows the state graph with its 23 states and 37 transitions;
+\cref{tab:encoding} the state encoding.
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[height=0.9\textheight, width=\textwidth, keepaspectratio]{figures/equation_newton_fsm.pdf}
+  \caption{FSM state graph (\sig{doc/fsm/equation\_newton\_fsm.dot}); edge labels are the
+    transition conditions and, towards \sig{S\_RESULT}, the exit code written}
+  \label{fig:fsm}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{State encoding (binary, 5-bit state register)}
+  \label{tab:encoding}
+  \small
+  \begin{tabular}{@{}rl@{\qquad}rl@{\qquad}rl@{}}
+    \toprule
+    Code & State & Code & State & Code & State \\
+    \midrule
+    0 & \sig{S\_IDLE} & 8 & \sig{S\_F\_CHECK} & 16 & \sig{S\_SUB\_SUM} \\
+    1 & \sig{S\_LOAD} & 9 & \sig{S\_DF\_ISSUE} & 17 & \sig{S\_SUB\_ROUND} \\
+    2 & \sig{S\_CHECK} & 10 & \sig{S\_DF\_WAIT} & 18 & \sig{S\_SUB\_CHECK} \\
+    3 & \sig{S\_DERIV} & 11 & \sig{S\_DF\_CHECK} & 19 & \sig{S\_UPDATE} \\
+    4 & \sig{S\_DER\_CHECK} & 12 & \sig{S\_DIV\_INIT} & 20 & \sig{S\_STEP\_CHECK} \\
+    5 & \sig{S\_BOUND\_CHECK} & 13 & \sig{S\_DIV\_STEP} & 21 & \sig{S\_RESULT} \\
+    6 & \sig{S\_F\_ISSUE} & 14 & \sig{S\_DIV\_ROUND} & 22 & \sig{S\_DONE} \\
+    7 & \sig{S\_F\_WAIT} & 15 & \sig{S\_DIV\_CHECK} & & \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Binary encoding.} 23 states need 5 flip-flops in binary encoding
+    against 23 in one-hot encoding. The next-state logic is not timing critical, since
+    the clock is set by \sig{horner\_poly6}, so the smallest state register was chosen.
+  \item \textbf{One result state with an exit code.} Instead of eight result states that
+    differ only in two constants, the check states write the 3-bit \sig{EXIT} register
+    and a single \sig{S\_RESULT} writes the outputs. This keeps all control signals
+    Moore-type and makes the reason for the end of a run a visible register value.
+  \item \textbf{Branches.} 14 states branch (course requirement: at least one):
+    \sig{S\_IDLE} (start), \sig{S\_LOAD} (word loop), \sig{S\_CHECK} (invalid input),
+    the counted loops \sig{S\_DERIV} and \sig{S\_DIV\_STEP}, the wait loops
+    \sig{S\_F\_WAIT} and \sig{S\_DF\_WAIT} (\sig{y\_valid}), and the seven check
+    states \sig{S\_DER\_CHECK}, \sig{S\_BOUND\_CHECK}, \sig{S\_F\_CHECK},
+    \sig{S\_DF\_CHECK}, \sig{S\_DIV\_CHECK}, \sig{S\_SUB\_CHECK} and
+    \sig{S\_STEP\_CHECK}, each of which ends the run or continues it.
+  \item \textbf{Newton loop.} \sig{S\_BOUND\_CHECK} $\to \dots \to$
+    \sig{S\_STEP\_CHECK} $\to$ \sig{S\_BOUND\_CHECK}, 98 cycles per pass.
+  \item \textbf{Named pipeline states.} The three cycles of the \sig{fp\_add} pipeline
+    are the named states \sig{S\_DIV\_CHECK} (alignment), \sig{S\_SUB\_SUM} and
+    \sig{S\_SUB\_ROUND} instead of a counter, so the state name says which phase of
+    $X - Q$ is in flight.
+\end{itemize}
+
+The only Mealy-type control signals are the load enables and \sig{step\_en} in
+\sig{S\_LOAD}, which are gated by \sig{din\_valid}; every other control signal is a
+function of the state alone.

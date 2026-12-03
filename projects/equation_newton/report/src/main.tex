@@ -1,0 +1,170 @@
+% ==============================================================================
+% Main document (src/main.tex). The layout is selected by the Makefile via
+% active_layout.tex.
+% ==============================================================================
+\input{active_layout.tex}
+
+% ------------------------------------------------------------------------------
+% PACKAGES
+% ------------------------------------------------------------------------------
+\usepackage[english]{babel}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, calc, fit, backgrounds}
+\usepackage[backend=biber, style=numeric, sorting=none]{biblatex}
+\addbibresource{literature.bib}
+
+% ------------------------------------------------------------------------------
+% Additions for circuit design reports (circuit-design-report)
+% ------------------------------------------------------------------------------
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{siunitx}
+% tudscrreprt (classic layout) sets a key siunitx v3 does not know; ignore it
+\ExplSyntaxOn
+\keys_define:nn { siunitx / series-version-mapping } { unknown .code:n = { } }
+\ExplSyntaxOff
+\usepackage{csquotes}
+\usepackage{tcolorbox}
+
+% Verilog / SystemVerilog listings for the appendix
+\lstdefinelanguage{SystemVerilog}[]{Verilog}{
+  morekeywords={logic, always_ff, always_comb, always_latch, localparam,
+                typedef, enum, struct, packed, interface, modport, int, bit,
+                unique, priority, import, package, endpackage, assert, property,
+                string, automatic, task, endtask, function, endfunction}
+}
+\lstset{
+  language=SystemVerilog,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black},
+  stringstyle=\color{red!60!black},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  stepnumber=1,
+  tabsize=4,
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  rulecolor=\color{gray!50},
+  showstringspaces=false,
+  inputencoding=utf8,
+  extendedchars=true
+}
+% \codefile{<path in src/code>}{<caption>}{<label>}
+\newcommand{\codefile}[3]{%
+  \lstinputlisting[caption={#2}, label={#3}]{#1}%
+}
+% \codefilelang{<language>}{<path>}{<caption>}{<label>}
+\newcommand{\codefilelang}[4]{%
+  \lstinputlisting[language=#1, caption={#3}, label={#4}]{#2}%
+}
+
+% Placeholders for results that only exist on the EDA cluster
+\newcounter{clusteritem}
+
+% \clusterval{<what>}{<source: make target / report file / tool>}
+\newcommand{\clusterval}[2]{%
+  \stepcounter{clusteritem}%
+  \textcolor{orange!80!black}{\textbf{[#1]}}%
+  \footnote{\textcolor{orange!80!black}{Placeholder \theclusteritem: #2}}%
+}
+
+% \clusterfig{<caption>}{<what to capture and how>}{<label>}
+\newcommand{\clusterfig}[3]{%
+  \begin{figure}[htbp]
+    \centering
+    \stepcounter{clusteritem}%
+    \begin{tcolorbox}[colback=orange!5, colframe=orange!80!black,
+                      width=0.9\textwidth, halign=center, valign=center,
+                      height=5cm, title={Placeholder \theclusteritem\ (Cluster)}]
+      #2
+    \end{tcolorbox}
+    \caption{#1}
+    \label{#3}
+  \end{figure}%
+}
+
+% \authornote{<decision or fact only the author can confirm>}
+\newcommand{\authornote}[1]{%
+  \textcolor{red!70!black}{\textbf{[Author note: #1]}}%
+}
+
+% Names from the Verilog code (states, signals, instances); line break after \_ allowed
+\newcommand{\sigbreak}{\textunderscore\penalty50\hskip0pt\relax}
+\newcommand{\sig}[1]{\begingroup\let\_\sigbreak\texttt{#1}\endgroup}
+% long identifiers and paths in monospace: a bit more interword space instead of overflow
+\setlength{\emergencystretch}{3em}
+
+\usepackage{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+% ------------------------------------------------------------------------------
+% COMMAND COMPATIBILITY (switching between CD 2023+ and tudscr)
+% ------------------------------------------------------------------------------
+\providecommand{\faculty}[1]{}
+\providecommand{\institute}[1]{}
+\providecommand{\chair}[1]{}
+\providecommand{\supervisor}[1]{}
+\providecommand{\subtitle}[1]{}
+
+% ------------------------------------------------------------------------------
+% METADATA
+% ------------------------------------------------------------------------------
+\title{equation\_newton: Root Finding with Newton's Method}
+\subtitle{Datapath and FSM for the root of a degree-6 polynomial in IEEE~754 binary32}
+\author{}
+\date{\today}
+
+% ------------------------------------------------------------------------------
+% CONTENT
+% ------------------------------------------------------------------------------
+\begin{document}
+
+% ONLY WORKS WITH CLASSIC TEMPLATE ---
+\makeatletter
+\ifdefined\tud@dim@logox
+\setlength{\tud@dim@logox}{\dimexpr 1in + \hoffset + \evensidemargin\relax}   % controls horizontal logo shift
+\fi
+\makeatother
+%-----
+
+\maketitle
+
+\begin{abstract}
+\sig{equation\_newton} finds a root of a polynomial
+$f(x) = a_6 x^6 + \dots + a_1 x + a_0$ with Newton's method,
+$x_{k+1} = x_k - f(x_k)/f'(x_k)$, in IEEE~754 binary32. The design consists of a
+datapath built from predefined building blocks and a 23-state FSM with seven
+check states that end the iteration or let it continue. $f$ and $f'$ are evaluated
+alternately by one instance of the pipelined library module \sig{horner\_poly6};
+the derivative coefficients are computed on chip, the quotient $f/f'$ by a
+sequential radix-2 divider. With the design goal \emph{balanced}, the area and the
+clock period are set by \sig{horner\_poly6}, and the Newton logic around it stays
+small and off the critical path. One loop pass takes 98 cycles. The report covers the
+algorithm and its Python reference model, the scheduling decision, datapath, register
+transfer sequences and FSM, the RTL, the verification, and the synthesis and layout
+flow.
+\end{abstract}
+
+\tableofcontents
+
+\input{chapters/01-introduction}
+\input{chapters/02-algorithm}
+\input{chapters/03-theory}
+\input{chapters/04-implementation}
+\input{chapters/05-summary}
+
+\printbibliography[heading=bibintoc, title={Bibliography}]
+
+\appendix
+\input{chapters/A-source}
+
+\end{document}

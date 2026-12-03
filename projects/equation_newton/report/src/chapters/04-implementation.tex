@@ -1,0 +1,419 @@
+\chapter{Implementation}
+\label{ch:implementation}
+
+\section{Structured RTL instead of a hand-drawn schematic}
+\label{sec:rtl}
+
+The circuit was described as structured RTL in Verilog and synthesized, not drawn by
+hand as a gate-level schematic. With 802 flip-flops in the Newton datapath alone, plus
+\sig{horner\_poly6} with twelve floating-point operators, it is far beyond the size
+(about a hundred gates) where drawing gates is practical; above that size digital
+circuits are designed as RTL and mapped to standard cells by logic synthesis. The
+schematics in this chapter are therefore views of the synthesized netlist, generated
+by importing it into Virtuoso.
+
+To keep these views readable, the RTL is modular in the same way as the datapath
+architecture of \cref{sec:datapath}: the top module \sig{equation\_newton.v}
+(\cref{lst:top}) contains only instances and wires (no \texttt{always}, \texttt{assign}
+or \texttt{if}), one per block of \cref{tab:datapath}. All logic sits in small leaf
+modules, 20 of them written in this project and the floating-point blocks and
+\sig{horner\_poly6} referenced from the \sig{horner\_poly} library. Synthesis keeps
+the hierarchy (\texttt{compile\_ultra -no\_autoungroup}), so every instance name of the
+RTL reappears in the netlist and in the schematic. The behavioral reference is the
+Python model; there is no separate behavioral RTL description.
+
+\section{Schematic of the datapath}
+\label{sec:schematic-dp}
+
+\Cref{fig:datapath} in \cref{sec:datapath} is the block diagram of the datapath.
+\Cref{fig:schematic-dp} is the corresponding schematic of the synthesized netlist.
+
+\clusterfig{Virtuoso schematic of the synthesized datapath of \sig{equation\_newton}}
+  {Virtuoso: import \texttt{syn/results/equation\_newton.syn.v} (File $\to$ Import
+   $\to$ Verilog), open the top cell \texttt{equation\_newton}; screenshot of the
+   datapath instances (coefficient storage, \texttt{u\_horner} with the seven
+   \texttt{u\_a*\_mux}, divider, \texttt{u\_fp\_add}, compare and result registers).
+   If too dense: two screenshots (derivative/Horner part, divider/update part).}
+  {fig:schematic-dp}
+
+In the schematic, the large block in the middle is \sig{u\_horner}; the seven
+coefficient multiplexers \sig{u\_a0\_mux} \dots{} \sig{u\_a6\_mux} in front of it all
+share the select \sig{COEF\_SEL}. The divider (\sig{u\_div\_step}, \sig{u\_rem\_register},
+\sig{u\_quot\_register}, \sig{u\_div\_round}) and \sig{u\_fp\_add} form the path from
+\sig{F}/\sig{DF} back to \sig{X}. \authornote{Describe what is visible in the actual
+screenshot once it is inserted.}
+
+\section{FSM and control logic in Verilog}
+\label{sec:fsm-verilog}
+
+The control part consists of four modules (listings in the appendix):
+
+\begin{itemize}
+  \item \sig{equation\_newton\_state\_handler} (\cref{lst:state}): the 5-bit state
+    register with asynchronous active-low reset to \sig{S\_IDLE}, and the next-state
+    logic as one \texttt{case} statement over the 23 states. Each line is one row of
+    the \enquote{next state} column of \cref{tab:rts}, with the same signal names. The
+    \texttt{default} branch returns to \sig{S\_IDLE}, so the nine unused codes
+    23..31 cannot trap the FSM.
+  \item \sig{equation\_newton\_control\_decoder} (\cref{lst:ctrl}): all control signals
+    as a function of the state. Every signal is first set to its inactive value, then
+    each state sets the signals of its row in \cref{tab:rts}. Only \sig{load} and
+    \sig{step\_en} in \sig{S\_LOAD} depend on an input (\sig{din\_valid}); everything
+    else is Moore. \sig{busy} is \sig{state} $\ne$ \sig{S\_IDLE}. The one-hot
+    \sig{chk\_sel} tells the exit encoder which check state is active.
+  \item \sig{equation\_newton\_exit\_encoder} (\cref{lst:exit}): the exit code of the
+    active check state, with the same priority as the next-state logic (for example
+    in \sig{S\_F\_CHECK}: overflow before exact before maxiter).
+  \item \sig{status\_decoder} (\cref{lst:status}): \sig{EXIT} $\to$ one-hot
+    \sig{status} and \sig{r\_sel} $=$ \sig{EXIT[2]}.
+\end{itemize}
+
+State names, codes and conditions are identical in the state handler, the control
+decoder, the RT table (\cref{tab:rts}), the FSM graph (\cref{fig:fsm}) and the RT graph
+(\cref{fig:rts}). The datapath decoders \sig{load\_decoder} and
+\sig{deriv\_write\_decoder} (\cref{lst:load,lst:derivdec}) turn \sig{STEP} into the write
+enables of the coefficient registers.
+
+\section{Schematic of the complete circuit}
+\label{sec:schematic-top}
+
+\Cref{fig:schematic-top} shows the complete circuit: the datapath of
+\cref{fig:schematic-dp} together with \sig{u\_state\_handler} and
+\sig{u\_control\_decoder}, which read the status signals of the datapath and drive its
+enables and selects.
+
+\clusterfig{Virtuoso schematic of the complete synthesized circuit}
+  {Virtuoso: same import as \cref{fig:schematic-dp}; screenshot of the whole top cell
+   \texttt{equation\_newton} including \texttt{u\_state\_handler} and
+   \texttt{u\_control\_decoder} and the ports. Optionally a second screenshot of
+   \texttt{u\_state\_handler} (state register flip-flops and next-state logic).}
+  {fig:schematic-top}
+
+\authornote{Describe the screenshot: position of the FSM instances, the control
+nets towards the datapath, the ports.}
+
+\section{Simulation and verification}
+\label{sec:verification}
+
+\subsection{Approach}
+
+The hardware is verified against the Python reference model: \sig{gen\_vectors.py}
+writes, for each vector, the eleven load words, the expected
+$\{$\sig{iters}, \sig{status}, \sig{root}$\}$ from \sig{newton\_bit} and the exact
+latency $C$ from \sig{newton\_cycles}. Six self-checking SystemVerilog tests drive the
+vectors through the ports and compare every result bit-exactly. A monitor in
+\sig{equation\_newton\_tb.svh} (\cref{lst:tb}) runs in every cycle of every test and
+checks the protocol:
+\begin{itemize}
+  \item \sig{busy} is 1 exactly from the cycle after an accepted \sig{start} up to and
+    including the \sig{done} cycle;
+  \item \sig{done} lasts one cycle per run, and \sig{root}, \sig{status} change only
+    with \sig{done}; \sig{iters} does not change while idle;
+  \item \sig{done} comes exactly $C$ cycles after \sig{S\_CHECK}, so every vector also
+    checks the schedule of \cref{tab:latency}.
+\end{itemize}
+At RTL level (\texttt{`ifndef GATE}) the monitor additionally checks that only the 37
+transitions of the FSM graph occur, counts the transitions taken, and checks that the
+coefficient ports of \sig{horner\_poly6} do not change while an evaluation is in flight
+(its interface contract). All tests use only the ports, so they run unchanged on the
+RTL, the synthesized netlist and the post-layout netlist with SDF timing.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tests (README test plan)}
+  \label{tab:tests}
+  \small
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    Test & Content and coverage \\
+    \midrule
+    \sig{basic\_test} & the 25 reference examples back to back (\cref{tab:examples});
+      every status \\
+    \sig{corner\_test} & 106 corner vectors: Inf/NaN in every word; overflow of $f$, of
+      each $k\,a_k$, of $f'$, $f/f'$, $x - q$; $f/f'$ flushed to 0; $f' = 0$; exact
+      $\pm 0$ roots; \sig{max\_iter} 0/1/2/255 and junk bits; tol/bound 0, $-0$,
+      denormal, negative, huge; stalls and 2-cycles; multiple roots: value range and every
+      error and abort criterion \\
+    \sig{branch\_test} & 14 vectors, one per way out of the FSM; at RTL all 37
+      transitions must be taken: every branch in both directions \\
+    \sig{random\_test} & 550 vectors: roots near $x_0$ (200), far start values (100),
+      random coefficients/tol/bound/\sig{max\_iter} (200), random bit patterns (50):
+      normal operation, toggling of all datapath bits \\
+    \sig{reset\_test} & asynchronous reset in 36 points of a run (load, \sig{S\_CHECK},
+      derivative pipeline, $f$/$f'$ issue and wait, divider, $x - q$, update, second
+      pass, \sig{S\_RESULT}, \sig{S\_DONE}, idle), each followed by a full correct run \\
+    \sig{protocol\_test} & \sig{din\_valid} gaps with garbage on \sig{din}, stray
+      \sig{start} while busy and \sig{din\_valid} outside \sig{S\_LOAD} (30\,\% and
+      70\,\% of the cycles), back-to-back runs, outputs held for 50 idle cycles,
+      \sig{start} held for 3 cycles \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Coverage of value range and branches.} The value range is covered by the
+corner vectors at the limits of \cref{tab:range} (every overflow source, flushed
+quotients, denormal and signed-zero tolerances, the extremes of \sig{max\_iter}) and by
+the random bit patterns, which toggle all datapath bits. The branches are covered by
+\sig{branch\_test} (\cref{lst:branchtest}): one vector per way out of each of the 14
+branching states, and the RTL monitor fails the test unless all 37 transitions were
+taken. The $(x-1)^2$ and 2-cycle vectors cover the slow and oscillating cases that end
+by \sig{stalled} or \sig{maxiter}.
+
+\subsection{Local RTL simulation (Verilator)}
+
+Before the cluster runs, the RTL was simulated locally with Verilator~5.046:
+\begin{itemize}
+  \item \texttt{make -C sim/verilator lint}: no warnings with \texttt{-Wall}.
+  \item \texttt{make -C sim/verilator regress}: all six tests pass, 881 checks without
+    error (basic 28, branch 18, corner 109, protocol 62, random 553, reset 111);
+    \sig{branch\_test} took all 37 transitions.
+  \item \texttt{make -C sim/verilator cov}: line coverage 605/613. The eight lines
+    never executed are the unreachable \texttt{default} branches of the state handler
+    and the control decoder (codes 23..31), the constant-zero inputs \sig{in6}/\sig{in7}
+    of \sig{u\_coef\_read\_mux} and the \sig{unused} sinks. Toggle coverage is
+    \SI{98.2}{\percent} of all bits (\num{17085} of \num{17392}); every bit that never
+    toggles is constant by construction (zero bits of the \sig{k\_rom} constants, zero
+    padding in the adders, \sig{sub}/\sig{neg} tied to 1, \sig{rem\_next[0]}), except
+    the rounding carry \sig{u\_div\_round.r[24]} of the divider. That carry is
+    unreachable: $m_f/m_d \le 2 - 2^{-23}$ is exact, and for $m_f < m_d$ the quotient
+    $2 m_f/m_d$ stays below $2 - 2^{-23}$, while a carry needs a quotient of at least
+    $2 - 2^{-24}$.
+\end{itemize}
+
+\paragraph{Mutation check.} To see whether the tests would notice real design errors,
+eight faults were injected into scratch copies of the RTL: the 2-cycle check removed,
+the start-remainder mux swapped, the derivative written one cycle early,
+\sig{COEF\_SEL} switched in \sig{S\_F\_ISSUE}, the bound compare swapped, the divider
+sticky bit tied to 0, \sig{iter\_en} disabled, and the overflow/zero priority swapped in
+\sig{S\_F\_CHECK}. The first seven are caught (the sticky bit only by the tests with
+rounding ties, not by \sig{branch\_test}). The eighth is an equivalent mutant: the
+Horner overflow flag is only set together with an infinite result, so \sig{f\_ovf}
+implies $\lnot$\sig{f\_zero} and the priority does not matter.
+
+\paragraph{Errors found.} The vectors and tests found two errors during the project, both
+outside the RTL. The first overflow corner vectors for $k\,a_k$ used
+$a_k = 3.3 \cdot 10^{38}/k \cdot 1.01$, which stays below the largest float; the vectors
+ended as exact or stalled instead of overflow, which became visible when the status of
+every corner vector was printed, and they were changed to $a_k = 3.45 \cdot
+10^{38}/k$. The Horner coefficient check of the testbench first flagged every $f'$
+evaluation: \sig{COEF\_SEL} switches at the edge into \sig{S\_DF\_ISSUE}, where Horner's
+\sig{busy} is already 1 because of the new \sig{x\_valid}, although the pipeline was
+empty before. The check now flags a change only between two cycles that both have
+Horner busy. Before the tests existed, a throwaway smoke test had already run all 681
+vectors of the first vector sets through the RTL with zero mismatches in result and
+latency.
+
+\subsection{RTL simulation on the cluster (ncverilog)}
+
+\texttt{make -C sim regress} runs all six tests with ncverilog. Result:
+\clusterval{PASS/FAIL per test and number of checks}{\texttt{make -C sim regress}
+on the cluster; summary lines \enquote{PASS <test>} and the check count at the end of
+\texttt{sim/logs/<test>.log}}.
+The code coverage measured with IMC is
+\clusterval{block / expression / toggle / FSM state and transition coverage in
+\%}{\texttt{make -C sim regress COV=1}, then \texttt{make -C sim cov\_report}; values from
+\texttt{sim/cov\_report.txt}}.
+Uncovered items are expected only where the local coverage showed constant or
+unreachable logic (see above).
+
+\Cref{fig:wave-run,fig:wave-coef,fig:wave-div} show waveforms of one run of
+$x^2 - 2$ from $x_0 = 1$ (the first vector of \sig{basic\_test}, $C = 502$ cycles,
+five iterations).
+
+\clusterfig{Waveform of a complete run ($x^2 - 2$, $x_0 = 1$, tol $10^{-6}$)}
+  {SimVision: \texttt{make -C sim basic\_test\_gui}; signals \texttt{clk, rst, start,
+   din\_valid, din, busy, done, root, status, iters} and
+   \texttt{dut.u\_state\_handler.state}, \texttt{dut.x}; zoom from \texttt{start}
+   of the first vector to its \texttt{done} (about 515 cycles)}
+  {fig:wave-run}
+
+\Cref{fig:wave-run} shows the whole run: the eleven load words, the five loop passes
+of 98 cycles visible as the repeating state sequence, \sig{X} converging to
+\texttt{3fb504f3}, and \sig{done} with \sig{status} $=$ converged and \sig{iters} $= 5$.
+\authornote{Check the description against the screenshot.}
+
+\clusterfig{Waveform of the coefficient switch between $f$ and $f'$}
+  {SimVision, same run: zoom on \texttt{S\_F\_WAIT} $\to$ \texttt{S\_F\_CHECK} $\to$
+   \texttt{S\_DF\_ISSUE} of the first pass; signals \texttt{state},
+   \texttt{dut.u\_horner.y\_valid}, \texttt{dut.u\_horner.busy},
+   \texttt{dut.coef\_sel}, \texttt{dut.ha0}, \texttt{dut.x\_valid}, \texttt{dut.f}}
+  {fig:wave-coef}
+
+\Cref{fig:wave-coef} shows the interesting point of the schedule: \sig{y\_valid}
+delivers $f(x)$ in the last cycle of \sig{S\_F\_WAIT}; in \sig{S\_F\_CHECK} Horner is
+empty and \sig{COEF\_SEL} switches to the derivative coefficients, and only then
+\sig{S\_DF\_ISSUE} raises \sig{x\_valid} again.
+
+\clusterfig{Waveform of the divider}
+  {SimVision, same run: zoom on \texttt{S\_DIV\_INIT}, the 25 cycles of
+   \texttt{S\_DIV\_STEP}, \texttt{S\_DIV\_ROUND}; signals \texttt{state},
+   \texttt{dut.step}, \texttt{dut.rem}, \texttt{dut.ge}, \texttt{dut.qs}, \texttt{dut.q}}
+  {fig:wave-div}
+
+In \cref{fig:wave-div} one quotient bit \sig{ge} is shifted into \sig{QS} per cycle
+while \sig{STEP} counts to 24; \sig{Q} is written in \sig{S\_DIV\_ROUND}.
+
+\subsection{Gate-level and post-layout simulation}
+
+All tests are rerun on the synthesized netlist (\texttt{make -C sim regress\_gate},
+functional with the c35 cell models) and on the post-layout netlist with back-annotated
+SDF delays (\texttt{make -C sim regress\_lay}, \texttt{\_lay\_sdf} targets). Results:
+gate level \clusterval{PASS/FAIL of the six tests}{\texttt{make -C sim regress\_gate},
+\texttt{sim/logs/<test>\_gate.log}}, post-layout with SDF
+\clusterval{PASS/FAIL of the six tests, timing violations reported by the simulator}{%
+\texttt{make -C sim regress\_lay}, \texttt{sim/logs/<test>\_lay\_sdf.log}; search for
+\enquote{Timing violation}}.
+
+\clusterfig{Post-layout waveform with SDF timing}
+  {SimVision: \texttt{make -C sim basic\_test\_lay\_gui}; zoom on a few clock cycles
+   around \texttt{done} of the first vector, showing the delays of \texttt{root} and
+   \texttt{status} after the clock edge}
+  {fig:wave-lay}
+
+\Cref{fig:wave-lay} shows the same run on the post-layout netlist; the outputs now
+change a short delay after the rising clock edge instead of exactly at it.
+
+\section{Logic synthesis}
+\label{sec:synthesis}
+
+\subsection{Constraints}
+
+The synthesis with Design Compiler (\texttt{make -C syn syn}, script
+\sig{syn/scripts/syn.tcl}) maps the RTL to the standard cells of the AMS \SI{0.35}{\micro\metre} process
+(\sig{c35\_CORELIB\_TYP}, \SI{3.3}{\volt}, typical corner;
+\sig{syn/scripts/c35\_ams.tcl}).
+\Cref{tab:constraints} lists the constraints of \sig{syn/sdc/equation\_newton.sdc}
+(\cref{lst:sdc}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Timing constraints}
+  \label{tab:constraints}
+  \small
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    Constraint & Value and reason \\
+    \midrule
+    clock period & \SI{10}{\nano\second}: design target set by the pipeline stages of
+      \sig{horner\_poly6}; the Newton datapath is register to register around it \\
+    clock uncertainty & \SI{0.2}{\nano\second} \\
+    input / output delay & \SI{2}{\nano\second} $=$ \SI{20}{\percent} of the period for
+      the logic outside the block \\
+    \sig{rst} & false path, ideal network \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+The \SI{10}{\nano\second} target is an estimate: when the project was set up,
+\sig{horner\_poly} itself had not been synthesized yet. If its stages miss the target,
+the clock period is the parameter to relax; the testbench period and the SDC change
+together.
+
+\subsection{Results}
+
+\paragraph{Timing.} The worst setup slack at \SI{10}{\nano\second} is
+\clusterval{slack in ns}{\texttt{syn/reports/equation\_newton.mapped.timing.rpt},
+\enquote{slack (MET/VIOLATED)} of the first path} on the path
+\clusterval{startpoint $\to$ endpoint of the critical path}{same report,
+\enquote{Startpoint} / \enquote{Endpoint}}.
+
+\clusterfig{Critical timing path after synthesis}
+  {Excerpt of \texttt{syn/reports/equation\_newton.mapped.timing.rpt} (first path:
+   startpoint, endpoint, cells with incremental delay, data arrival, required time,
+   slack), or the path highlighted in the Design Vision schematic}
+  {fig:critpath}
+
+\Cref{fig:critpath} shows the critical path. The expectation from
+\cref{sec:datapath} is that it lies inside \sig{horner\_poly6} (multiplier
+partial products or adder alignment). \authornote{Compare with the actual path. If it
+starts in the Newton datapath, name it: \sig{COEF\_SEL} fanout to the 224 multiplexer
+selects, the \sig{fp\_add} alignment behind \sig{fp\_negate}, the rounding in front of
+\sig{Q}, the divider step, or \sig{X} $\to$ compare $\to$ next-state logic.}
+
+Two further paths were flagged for review in the design phase:
+\begin{itemize}
+  \item the \sig{COEF\_SEL} fanout: \clusterval{slack of the worst path from
+    \sig{u\_coef\_sel\_register}}{Design Compiler: \texttt{report\_timing -from
+    u\_coef\_sel\_register/*} after \texttt{make -C syn syn}, or the
+    \texttt{create\_auto\_path\_groups} section of the QoR report};
+  \item the input path \sig{din\_valid} $\to$ \sig{u\_control\_decoder} $\to$
+    \sig{u\_load\_decoder} $\to$ enables of the registers \sig{C0..C6}, \sig{X},
+    \sig{TOL}, \sig{BOUND} and \sig{MI},
+    which has \SI{8}{\nano\second}: \clusterval{slack of path group
+    REGIN}{\texttt{syn/reports/equation\_newton.mapped.qor.rpt}, timing path group
+    \enquote{REGIN}, \enquote{Critical Path Slack}}.
+\end{itemize}
+
+\paragraph{Area.} The total cell area is \clusterval{total cell area in
+\si{\micro\metre\squared}}{\texttt{syn/reports/equation\_newton.mapped.area.rpt},
+\enquote{Total cell area}}, of which \sig{u\_horner} takes
+\clusterval{area of u\_horner and its share in \%}{same report with hierarchy, or
+\texttt{report\_area -hierarchy} in Design Compiler}. The design has
+\clusterval{number of cells, sequential cells}{\texttt{syn/reports/equation\_newton.mapped.qor.rpt},
+\enquote{Leaf Cell Count}, \enquote{Sequential Cell Count}}. The balanced design goal is
+met if \sig{u\_horner} dominates the area and the Newton datapath around it
+(802 flip-flops, one \sig{fp\_mul}, one \sig{fp\_add}, the divider) stays clearly
+smaller.
+
+\paragraph{Power.} The estimated power is \clusterval{total dynamic and leakage power}{%
+\texttt{syn/reports/equation\_newton.mapped.power.rpt}, \enquote{Total Dynamic Power},
+\enquote{Cell Leakage Power}} (default switching activity, so only an estimate).
+
+\section{Layout synthesis}
+\label{sec:layout}
+
+Place and route with Innovus (\texttt{make -C lay lay}) runs the steps
+\sig{init\_design}, \sig{floorplan}, \sig{place}, \sig{cts}, \sig{route},
+\sig{finish} and \sig{verify}, each restoring the database of the previous one, with
+the same SDC as the synthesis and the clock period \sig{PERIOD} $= 10$ in
+\sig{lay/design.tcl}.
+
+\paragraph{Floorplan and pins.} The core is square (aspect ratio 1) with an initial
+row utilization of \SI{60}{\percent} and \SI{200}{\micro\metre} space to the die
+boundary for the power ring (MET3 horizontal, MET4 vertical, \SI{90}{\micro\metre}
+wide) and vertical MET4 stripes every \SI{200}{\micro\metre}
+(\sig{lay/scripts/floorplan.tcl}). The pins (\sig{lay/pins.tcl}) follow the data flow:
+\sig{clk}, \sig{rst}, \sig{start}, \sig{din\_valid} and \sig{din[31:0]} on the left,
+\sig{root[31:0]} on the right, \sig{status}, \sig{iters}, \sig{done} and \sig{busy}
+at the bottom; 86 ports, 86 pins.
+
+\clusterfig{Final layout after place \& route}
+  {Innovus: \texttt{make -C lay lay\_open}, screenshot of the whole core with power
+   ring, stripes and the routed cells; optionally a second screenshot with
+   \texttt{u\_horner} highlighted (Design Browser $\to$ highlight instance)}
+  {fig:layout}
+
+\Cref{fig:layout} shows the final layout. \authornote{Describe: where
+\sig{u\_horner} is placed, where the coefficient registers and the divider sit
+relative to it and to the pins, routing density.}
+
+\paragraph{Results.}
+\begin{itemize}
+  \item Core utilization after placement: \clusterval{utilization in
+    \%}{Innovus \texttt{lay\_open}: \texttt{checkFPlan -reportUtil}, or the density
+    line of \texttt{lay/logs/place.log}} on a core of
+    \clusterval{core width $\times$ height in \si{\micro\metre}}{Innovus: Floorplan
+    $\to$ Specify Floorplan, or \texttt{dbGet top.fPlan.coreBox}}.
+  \item Post-route setup slack: \clusterval{WNS / TNS in ns}{\texttt{lay/reports/timing\_final/}
+    (\texttt{timeDesign -postRoute}, summary \enquote{WNS}, \enquote{TNS})}; hold
+    slack: \clusterval{hold WNS in ns}{\texttt{lay/reports/timing\_postRoute\_hold/}}.
+    Compared with the synthesis, the slack includes the real wire delays and the
+    clock tree.
+  \item Clock tree: \clusterval{skew and insertion delay}{\texttt{lay/reports/clock\_trees.rpt},
+    \texttt{lay/reports/skew\_groups.rpt}}.
+  \item Verification: DRC \clusterval{number of violations}{\texttt{lay/reports/final\_drc.rpt}},
+    connectivity \clusterval{number of violations}{\texttt{lay/reports/final\_connectivity.rpt}},
+    antenna \clusterval{number of violations}{\texttt{lay/reports/final\_antenna.rpt}},
+    geometry \clusterval{number of violations}{\texttt{lay/reports/final\_geometry.rpt}}.
+  \item Power after layout: \clusterval{total power}{\texttt{lay/reports/final\_power.rpt}}.
+\end{itemize}
+
+\clusterfig{Critical path after routing}
+  {Innovus \texttt{lay\_open}: Timing $\to$ Debug Timing on the post-route report,
+   screenshot of the worst path highlighted in the layout, or the text of the first
+   path from \texttt{lay/reports/timing\_final/}}
+  {fig:critpath-lay}
+
+\Cref{fig:critpath-lay} shows the worst path after routing.
+\authornote{State whether it is the same path as after synthesis and how much the
+wires added.}

@@ -1,0 +1,3 @@
+[submodule "latex-tud-template/vendor/tudcd-scr"]
+	path = latex-tud-template/vendor/tudcd-scr
+	url = https://github.com/tud-cd/tudcd-scr.git
